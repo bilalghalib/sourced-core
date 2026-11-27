@@ -1,0 +1,270 @@
+"""Unit tests for `sourced-core` covering all six record rules, settings, and review sheets."""
+
+from __future__ import annotations
+
+import pathlib
+import pytest
+
+from sourced_core import (
+    Claim,
+    Frame,
+    LabelSpec,
+    MessageItem,
+    ProposedClaim,
+    Source,
+    Store,
+    WordTiming,
+    check_quote,
+    load_frame,
+    load_settings,
+    reanchor_quote,
+)
+
+
+def _sample_transcript() -> Source:
+    words = [
+        ("We", 10.0, 10.2),
+        ("can", 10.2, 10.4),
+        ("go", 10.4, 10.6),
+        ("over", 10.6, 10.9),
+        ("the", 10.9, 11.0),
+        ("hour,", 11.0, 11.5),
+        ("interlude", 12.0, 14.0),
+        ("words", 14.0, 14.5),
+        ("here,", 14.5, 15.0),
+        ("and", 15.2, 15.4),
+        ("hear", 15.4, 15.7),
+        ("every", 15.7, 16.0),
+        ("voice", 16.0, 16.4),
+        ("from", 16.4, 16.6),
+        ("community.", 16.6, 17.2),
+    ]
+    text = " ".join(w[0] for w in words)
+    timings = [WordTiming(text=w[0], start_sec=w[1], end_sec=w[2]) for w in words]
+    return Source(id="mtg-1", kind="transcript", text=text, origin="https://youtu.be/demo", timings=timings)
+
+
+def test_five_quote_outcomes_and_word_timings() -> None:
+    src = _sample_transcript()
+
+    # 1. Exact
+    r_exact = check_quote(src, "We can go over the hour,")
+    assert r_exact.outcome == "exact"
+    assert len(r_exact.quotes) == 1
+    q = r_exact.quotes[0]
+    assert q.text == "We can go over the hour,"
+    assert q.start_sec == 10.0
+    assert q.end_sec == 11.5
+
+    # 2. Normalised (punctuation & casing differ, 100% same word sequence -> cuts source's own chars!)
+    r_norm = check_quote(src, "we can go over the hour")
+    assert r_norm.outcome == "normalised"
+    assert r_norm.quotes[0].text == "We can go over the hour"
+
+    # 3. Stitched (`...` becomes two separate cut quotes, never saved as one joined string)
+    r_stitch = check_quote(src, "We can go over the hour... hear every voice from community.")
+    assert r_stitch.outcome == "stitched"
+    assert len(r_stitch.quotes) == 2
+    assert r_stitch.quotes[0].text == "We can go over the hour"
+    assert r_stitch.quotes[1].text == "hear every voice from community."
+    assert r_stitch.quotes[1].start_sec == 15.4
+
+    # 4. Near (reworded word -> flagged with diff, cuts source's actual text)
+    r_near = check_quote(src, "to hear every voice from community")
+    assert r_near.outcome == "near"
+    assert r_near.quotes[0].text == "hear every voice from community."
+    assert "[-to-]" in r_near.diff
+
+    # 5. Not found (invented text -> refused)
+    r_miss = check_quote(src, "Completely fabricated budget cut sentence")
+    assert r_miss.outcome == "not_found"
+    assert r_miss.quotes == []
+
+
+def test_reanchor_survives_transcript_cleanup() -> None:
+    src = _sample_transcript()
+    q = check_quote(src, "hear every voice from community.").quotes[0]
+
+    cleaned = Source(
+        id="mtg-1-v2",
+        kind="transcript",
+        text="[Cleaned Header Added]\n\n" + src.text.replace("interlude words here, ", ""),
+    )
+    # Raw character offsets now point to the wrong characters
+    assert cleaned.text[q.start_char : q.end_char] != q.text
+    # Re-anchoring via exact text + 32-char surroundings recovers it cleanly
+    recovered = reanchor_quote(q, cleaned)
+    assert recovered is not None
+    assert recovered.text == "hear every voice from community."
+    assert cleaned.text[recovered.start_char : recovered.end_char] == recovered.text
+
+
+def test_chat_message_pointer(tmp_path: pathlib.Path) -> None:
+    m1 = "Morning! Can we move the Wildwood gallery second?"
+    m2 = "Sure, let's put Wildwood right after Giovanni's Island."
+    full = f"{m1}\n{m2}"
+    src = Source(
+        id="chat-1",
+        kind="chat",
+        text=full,
+        messages=[
+            MessageItem(id="msg_101", who="santi", text=m1),
+            MessageItem(id="msg_102", who="steward", text=m2),
+        ],
+    )
+    store = Store(tmp_path / "chat.db")
+    store.add_source(src)
+    res = store.cut_quote("chat-1", "move the Wildwood gallery second?")
+    assert res.outcome == "exact"
+    assert res.quotes[0].message_id == "msg_101"
+    store.close()
+
+
+def test_reviews_append_only_speaker_decoupled_and_assumed_excluded(tmp_path: pathlib.Path) -> None:
+    store = Store(tmp_path / "sourced.db")
+    src = _sample_transcript()
+    store.add_source(src)
+    q = store.cut_quote(src.id, "We can go over the hour,").quotes[0]
+
+    theme_claim = store.add_claim(Claim(label="policy.public-comment", quotes=[q.id], confidence=0.85, judge="llm"))
+    spk_claim = store.add_speaker_claim(q.id, "Board Member", confidence=0.6)
+    assumed_claim = store.add_claim(Claim(label="policy.assumed-prior", quotes=[], wording="Assumed background"))
+
+    assert store.resolve_claim(assumed_claim.id).state == "assumed"
+    assert "policy.assumed-prior" not in store.counts_by_label(confirmed_only=False)
+
+    # Correct speaker in second app — quote text & theme claim stay untouched!
+    store.review(spk_claim.id, who="bilal", role="researcher", decision="corrected", corrected_value="Board President Buchek")
+    assert len(store.list_reviews(spk_claim.id)) == 1
+    assert store.speaker_for_quote(q.id).standing_wording == "Board President Buchek"
+    assert store.get_quote(q.id).text == "We can go over the hour,"
+
+    # Confirm theme claim, then mark not_true — history keeps both reviews!
+    store.review(theme_claim.id, who="bilal", role="researcher", decision="confirmed")
+    assert store.counts_by_label(confirmed_only=True) == {"policy.public-comment": 1}
+    store.review(theme_claim.id, who="bilal", role="researcher", decision="not_true")
+    assert len(store.list_reviews(theme_claim.id)) == 2
+    assert store.counts_by_label(confirmed_only=False).get("policy.public-comment", 0) == 0
+    store.close()
+
+
+def test_summary_cites_goes_stale_and_rule6_blocks_summary_in_judge(tmp_path: pathlib.Path) -> None:
+    store = Store(tmp_path / "weave.db")
+    src = _sample_transcript()
+    store.add_source(src)
+    q1 = store.cut_quote(src.id, "We can go over the hour,").quotes[0]
+    q2 = store.cut_quote(src.id, "hear every voice from community.").quotes[0]
+
+    c1 = store.add_claim(Claim(label="policy.flexibility", quotes=[q1.id], wording="Hour can be extended", made_at="2026-11-26T10:00:00+00:00"))
+    c2 = store.add_claim(Claim(label="community.inclusion", quotes=[q2.id], wording="All voices heard", made_at="2026-11-26T10:00:00+00:00"))
+    store.review(c1.id, who="alice", role="researcher", decision="confirmed")
+    store.review(c2.id, who="alice", role="researcher", decision="confirmed")
+
+    summary = store.add_claim(
+        Claim(
+            label="summary.public-comment",
+            cites=[c1.id, c2.id],
+            wording="The board extends public-comment time so every community voice is heard.",
+            made_at="2026-11-26T10:05:00+00:00",
+        )
+    )
+    assert store.resolve_claim(summary.id).stale is False
+
+    # Rule 6: Feeding a summary/Claim into run_judge is strictly forbidden
+    frame = Frame(pick="many", labels=[LabelSpec(name="policy.flexibility")])
+    with pytest.raises(TypeError, match="Rule 6"):
+        store.run_judge(summary, frame, lambda s, f: [ProposedClaim(label="policy.flexibility")])
+
+    # Withdrawing or rejecting a cited claim marks the summary stale on read
+    store.withdraw_use(c2.id, who="participant")
+    assert store.resolve_claim(summary.id).stale is True
+    store.close()
+
+
+def test_settings_frame_and_review_sheet_roundtrip(tmp_path: pathlib.Path) -> None:
+    frame_file = tmp_path / "questions.yaml"
+    frame_file.write_text(
+        "pick: many\nlabels:\n  - trust.in-the-board\n  - meeting.date: {value: date}\n",
+        encoding="utf-8",
+    )
+    cfg_file = tmp_path / "sourced.yaml"
+    cfg_file.write_text(
+        "name: grand-rapids\nsource: transcript\nframe: questions.yaml\njudge: llm\nconfirm: researcher\nuse: private\nstore: ./gr.db\n",
+        encoding="utf-8",
+    )
+    cfg = load_settings(cfg_file)
+    fr = load_frame(cfg.frame)
+    assert fr.pick == "many"
+    assert fr.label_names == ["trust.in-the-board", "meeting.date"]
+    assert fr.labels[1].value_type == "date"
+
+    store = Store(cfg.store)
+    src = _sample_transcript()
+    store.add_source(src)
+    q = store.cut_quote(src.id, "to hear every voice from community").quotes[0]
+    c = store.add_claim(Claim(label="trust.in-the-board", quotes=[q.id], confidence=0.8))
+
+    sheet = tmp_path / "review.csv"
+    assert store.export_review_sheet(sheet, near_only=True) == 1
+    import csv
+
+    with sheet.open(newline="", encoding="utf-8") as f:
+        reader = csv.DictReader(f)
+        fieldnames = list(reader.fieldnames or [])
+        rows = list(reader)
+    rows[0]["decision"] = "confirmed"
+    with sheet.open("w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerows(rows)
+
+    assert store.import_review_sheet(sheet, who="bilal", role="researcher") == 1
+    assert store.resolve_claim(c.id).state == "confirmed"
+    store.close()
+
+
+def test_grand_rapids_and_contraction_boundary_cases(tmp_path: pathlib.Path) -> None:
+    """Lock the exact boundary between `normalised`, `stitched`, and `near` from the 3-meeting pilot."""
+    src_text = (
+        "Previously: we all need to think globally and act locally at this very moment. "
+        "Next speaker: this is a, A business meeting. "
+        "Closing: But don't want to waste your time watching me trying to find my way around this. "
+        "Arabic: وعليهم عون، فإن ذاكرون من عوارض النفس."
+    )
+    src = Source(id="pilot-edges", kind="transcript", text=src_text)
+    store = Store(tmp_path / "edges.db")
+    store.add_source(src)
+
+    # 1. Grand Rapids idx 12: Capitalization/punctuation only -> `normalised`
+    r_gr12 = store.cut_quote(src.id, "We all need to think globally and act locally at this very moment")
+    assert r_gr12.outcome == "normalised"
+    assert r_gr12.quotes[0].text == "we all need to think globally and act locally at this very moment."
+
+    # 2. Grand Rapids idx 40: Deleted stuttered word ("a" vs "a, A") -> `near` (word count changed)
+    r_gr40 = store.cut_quote(src.id, "this is a business meeting.")
+    assert r_gr40.outcome == "near"
+    assert r_gr40.quotes[0].text == "this is a, A business meeting."
+    assert "a, A" in r_gr40.diff
+
+    # 3. Curly apostrophe vs straight apostrophe -> `normalised`, NOT `near`
+    r_curly = store.cut_quote(src.id, "but don’t want to waste your time watching me")
+    assert r_curly.outcome == "normalised"
+    assert r_curly.quotes[0].text == "But don't want to waste your time watching me"
+
+    # 4. Expanded contraction ("do not" vs "don't") -> `near`, and MUST preserve "don't" in cut quote!
+    r_expand = store.cut_quote(src.id, "do not want to waste your time watching me trying to find my way around this")
+    assert r_expand.outcome == "near"
+    assert r_expand.quotes[0].text.startswith("don't want to waste your time")
+    assert "don't" in r_expand.diff
+
+    # 5. Same-span exact quote + near quote never overwrite each other's match_kind
+    r_exact_same = store.cut_quote(src.id, "this is a, A business meeting.")
+    assert r_exact_same.outcome == "exact"
+    assert store.get_quote(r_exact_same.quotes[0].id).match_kind == "exact"
+    assert store.get_quote(r_gr40.quotes[0].id).match_kind == "near"
+
+    # 6. Multilingual Unicode (Arabic) exact + normalised punctuation
+    r_ar = store.cut_quote(src.id, "وعليهم عون فإن ذاكرون من عوارض النفس")
+    assert r_ar.outcome == "normalised"
+    assert r_ar.quotes[0].text == "وعليهم عون، فإن ذاكرون من عوارض النفس."
+    store.close()

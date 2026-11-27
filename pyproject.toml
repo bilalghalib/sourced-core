@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sourced-core"
+version = "0.1.0"
+description = "Keep exact words, let a judge propose, record who reviewed, and track permitted use."
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+authors = [{name = "Bilal Ghalib"}]
+dependencies = [
+    "pydantic>=2.0",
+    "pyyaml>=6.0",
+    "rapidfuzz>=3.0",
+]
+
+[project.optional-dependencies]
+local = [
+    "numpy>=1.26.0",
+    "sentence-transformers>=3.0",
+]
+test = [
+    "pytest>=7.0",
+]
+
+[project.scripts]
+sourced-core = "sourced_core.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["sourced_core*"]
