@@ -1,4 +1,4 @@
-"""SQLite store enforcing all six rules, add-only reviews, stale-on-read summaries, and review sheets."""
+"""SQLite store enforcing all six rules, add-only reviews, stale-on-read summaries, and review-gated uses."""
 
 from __future__ import annotations
 
@@ -42,11 +42,13 @@ CREATE TABLE IF NOT EXISTS quotes (
 CREATE TABLE IF NOT EXISTS claims (
     id TEXT PRIMARY KEY, label TEXT NOT NULL, polarity TEXT NOT NULL CHECK (polarity IN ('affirms', 'denies')),
     quotes_json TEXT NOT NULL DEFAULT '[]', wording TEXT NOT NULL DEFAULT '', cites_json TEXT NOT NULL DEFAULT '[]',
-    confidence REAL NOT NULL DEFAULT 0.0, reason TEXT NOT NULL DEFAULT '', judge TEXT NOT NULL DEFAULT '', made_at TEXT NOT NULL
+    unanticipated INTEGER NOT NULL DEFAULT 0, confidence REAL NOT NULL DEFAULT 0.0,
+    reason TEXT NOT NULL DEFAULT '', judge TEXT NOT NULL DEFAULT '', made_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS reviews (
     seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL, claim TEXT NOT NULL REFERENCES claims(id),
-    who TEXT NOT NULL, role TEXT NOT NULL, decision TEXT NOT NULL CHECK (decision IN ('confirmed', 'corrected', 'not_true')),
+    who TEXT NOT NULL, role TEXT NOT NULL,
+    decision TEXT NOT NULL CHECK (decision IN ('confirmed', 'corrected', 'not_true', 'wrong_goal')),
     corrected_value TEXT, made_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS uses (
@@ -76,6 +78,10 @@ class Store:
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA foreign_keys = ON;")
         self.conn.executescript(SCHEMA_SQL)
+        # Migrate existing 0.1.0 DBs lacking `unanticipated` column gracefully
+        cols = {r[1] for r in self.conn.execute("PRAGMA table_info(claims)").fetchall()}
+        if "unanticipated" not in cols:
+            self.conn.execute("ALTER TABLE claims ADD COLUMN unanticipated INTEGER NOT NULL DEFAULT 0")
         self.conn.commit()
 
     def close(self) -> None:
@@ -101,7 +107,6 @@ class Store:
         )
 
     def cut_quote(self, source_id: str, proposed_text: str, *, near_floor: float = 0.75) -> CheckResult:
-        """Rules 1–3: Cut quote(s) strictly from stored `source.text`; never save model-typed strings."""
         src = self.get_source(source_id)
         if src is None:
             raise KeyError(f"Unknown source: {source_id!r}")
@@ -144,9 +149,11 @@ class Store:
             if self.get_claim(cid) is None:
                 raise KeyError(f"Summary claim cites unknown claim {cid!r}")
         self.conn.execute(
-            "INSERT OR REPLACE INTO claims (id, label, polarity, quotes_json, wording, cites_json, confidence, reason, judge, made_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            """INSERT OR REPLACE INTO claims
+               (id, label, polarity, quotes_json, wording, cites_json, unanticipated, confidence, reason, judge, made_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (claim.id, claim.label, claim.polarity, json.dumps(claim.quotes), claim.wording,
-             json.dumps(claim.cites), claim.confidence, claim.reason, claim.judge, claim.made_at),
+             json.dumps(claim.cites), int(claim.unanticipated), claim.confidence, claim.reason, claim.judge, claim.made_at),
         )
         self.conn.commit()
         return claim
@@ -155,14 +162,12 @@ class Store:
         self, quote_id: str, speaker_value: str, *, label: str = "speaker.role",
         confidence: float = 0.7, judge: str = "diarizer", reason: str = "",
     ) -> Claim:
-        """Rule 5: Keep speaker guesses as separate claims beside the quote."""
         return self.add_claim(
             Claim(label=label, polarity="affirms", quotes=[quote_id], wording=speaker_value,
                   confidence=confidence, reason=reason, judge=judge)
         )
 
     def run_judge(self, source_or_claim: object, frame: Frame, judge_fn: JudgeFn) -> list[Claim]:
-        """Rule 6: Judges only ever read a Source (verbatim words), never a summary or Claim."""
         if not isinstance(source_or_claim, Source):
             raise TypeError("Rule 6 violation: judges may only read a Source, never a summary or Claim.")
         if self.get_source(source_or_claim.id) is None:
@@ -171,7 +176,7 @@ class Store:
         sentences = [s.strip() for s in source_or_claim.text.splitlines() if s.strip()]
         saved: list[Claim] = []
         for prop in judge_fn(source_or_claim, frame):
-            if allowed and prop.label not in allowed:
+            if allowed and not prop.unanticipated and prop.label not in allowed:
                 continue
             cut_ids = [q.id for q in self.cut_sentence_numbers(source_or_claim.id, sentences, prop.sentence_numbers)]
             for p_txt in prop.proposed_quotes:
@@ -179,7 +184,8 @@ class Store:
             if cut_ids:
                 saved.append(self.add_claim(Claim(
                     label=prop.label, polarity=prop.polarity, quotes=list(dict.fromkeys(cut_ids)),
-                    wording=prop.wording, confidence=prop.confidence, reason=prop.reason, judge=prop.judge,
+                    wording=prop.wording, unanticipated=prop.unanticipated,
+                    confidence=prop.confidence, reason=prop.reason, judge=prop.judge,
                 )))
         return saved
 
@@ -189,12 +195,12 @@ class Store:
             return None
         return Claim(
             id=r["id"], label=r["label"], polarity=r["polarity"], quotes=json.loads(r["quotes_json"] or "[]"),
-            wording=r["wording"], cites=json.loads(r["cites_json"] or "[]"), confidence=r["confidence"],
+            wording=r["wording"], cites=json.loads(r["cites_json"] or "[]"),
+            unanticipated=bool(r["unanticipated"]), confidence=r["confidence"],
             reason=r["reason"], judge=r["judge"], made_at=r["made_at"],
         )
 
     def review(self, claim_id: str, who: str, role: str, decision: str, corrected_value: Optional[str] = None) -> Review:
-        """Rule 4: Reviews are strictly append-only; nothing in claims or quotes is overwritten."""
         if self.get_claim(claim_id) is None:
             raise KeyError(f"Unknown claim: {claim_id!r}")
         norm_dec = normalize_decision(decision)
@@ -214,8 +220,18 @@ class Store:
                        corrected_value=r["corrected_value"], when=r["made_at"]) for r in rows]
 
     def set_use(self, claim_id: str, scope: UseScope, who: str) -> Use:
-        if self.get_claim(claim_id) is None:
-            raise KeyError(f"Unknown claim: {claim_id!r}")
+        """Promote or restrict a claim's use scope. Non-private scopes require an active, non-stale review."""
+        resolved = self.resolve_claim(claim_id)
+        if scope != "private":
+            if resolved.state not in ("confirmed", "corrected"):
+                raise ValueError(
+                    f"Cannot set scope={scope!r} on claim {claim_id!r} in state={resolved.state!r}: "
+                    "only confirmed or corrected claims may leave private draft scope."
+                )
+            if resolved.stale:
+                raise ValueError(f"Cannot set scope={scope!r} on stale claim {claim_id!r}: re-confirm after upstream change.")
+            if resolved.claim.is_assumed:
+                raise ValueError(f"Cannot set scope={scope!r} on assumed claim {claim_id!r} without quote/citation provenance.")
         u = Use(claim=claim_id, scope=scope, who=who)
         self.conn.execute("INSERT INTO uses (id, claim, scope, who, made_at, withdrawn_at) VALUES (?, ?, ?, ?, ?, NULL)",
                           (u.id, u.claim, u.scope, u.who, u.when))
@@ -238,7 +254,7 @@ class Store:
         latest = revs[-1] if revs else None
         state: ClaimState = latest.decision if latest else ("assumed" if claim.is_assumed else "guessed")
         standing_wording, standing_label = claim.wording, claim.label
-        if latest and latest.decision == "corrected" and latest.corrected_value:
+        if latest and latest.decision in ("corrected", "wrong_goal") and latest.corrected_value:
             if claim.wording:
                 standing_wording = latest.corrected_value
             else:
@@ -251,7 +267,7 @@ class Store:
         stale = False
         for cited_id in claim.cites:
             cited = self.resolve_claim(cited_id)
-            if cited.state == "not_true" or cited.withdrawn or cited.stale:
+            if cited.state in ("not_true", "wrong_goal", "guessed", "assumed") or cited.withdrawn or cited.stale:
                 stale = True
                 break
             if cited.latest_review and cited.latest_review.decision == "corrected" and cited.latest_review.when >= claim.made_at:
@@ -264,17 +280,40 @@ class Store:
             latest_review=latest, stale=stale, use_scope=use_scope, withdrawn=withdrawn, resolved_quotes=quotes,
         )
 
-    def what_stands(self, *, label_prefix: str = "", quote_id: str = "", include_guessed: bool = True) -> list[StandingClaim]:
+    def list_claims(
+        self,
+        *,
+        label_prefix: str = "",
+        quote_id: str = "",
+        include_guessed: bool = False,
+        include_stale: bool = False,
+    ) -> list[StandingClaim]:
+        """Return active reviewed, non-stale claims by default.
+
+        Pass `include_guessed=True` for review/research views, or `include_stale=True` to inspect
+        downstream summaries/plans invalidated by a later correction or withdrawal.
+        """
         rows = self.conn.execute("SELECT id FROM claims ORDER BY rowid ASC").fetchall()
         out: list[StandingClaim] = []
         for r in rows:
             sc = self.resolve_claim(r["id"])
-            if sc.state in ("not_true", "assumed") or sc.withdrawn or (not include_guessed and sc.state == "guessed"):
+            if sc.state in ("not_true", "assumed", "wrong_goal") or sc.withdrawn:
+                continue
+            if not include_guessed and sc.state == "guessed":
+                continue
+            if not include_stale and sc.stale:
                 continue
             if (label_prefix and not sc.standing_label.startswith(label_prefix)) or (quote_id and quote_id not in sc.claim.quotes):
                 continue
             out.append(sc)
         return out
+
+    what_stands = list_claims
+
+    def stale_claims(self) -> list[StandingClaim]:
+        """Return derived claims/plans whose cited evidence was corrected, rejected, or withdrawn."""
+        rows = self.conn.execute("SELECT id FROM claims ORDER BY rowid ASC").fetchall()
+        return [sc for r in rows if (sc := self.resolve_claim(r["id"])).stale and not sc.withdrawn]
 
     def pending_reviews(self, *, near_only: bool = False) -> list[StandingClaim]:
         rows = self.conn.execute("SELECT id FROM claims ORDER BY rowid ASC").fetchall()
@@ -287,14 +326,14 @@ class Store:
 
     def counts_by_label(self, *, confirmed_only: bool = False, include_speakers: bool = False) -> dict[str, int]:
         counts: dict[str, int] = {}
-        for sc in self.what_stands(include_guessed=not confirmed_only):
+        for sc in self.list_claims(include_guessed=not confirmed_only):
             if not sc.resolved_quotes or (not include_speakers and sc.standing_label.startswith("speaker.")):
                 continue
             counts[sc.standing_label] = counts.get(sc.standing_label, 0) + 1
         return counts
 
     def speaker_for_quote(self, quote_id: str) -> Optional[StandingClaim]:
-        matches = self.what_stands(label_prefix="speaker.", quote_id=quote_id, include_guessed=True)
+        matches = self.list_claims(label_prefix="speaker.", quote_id=quote_id, include_guessed=True)
         return matches[-1] if matches else None
 
     def export_review_sheet(self, csv_path: str | pathlib.Path, *, near_only: bool = False) -> int:

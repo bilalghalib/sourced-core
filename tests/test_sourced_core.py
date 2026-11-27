@@ -314,3 +314,70 @@ def test_try_eval_and_judges_rank_by_wrong_claims() -> None:
     assert res[0].quotes_clean_pct == 100.0
     table = format_try_table(res)
     assert "mock_llm" in table and "Wrong" in table
+
+
+def test_friday_invariants_step_router_and_mcp_stdio(tmp_path: pathlib.Path) -> None:
+    import io
+    import json
+    from sourced_core import CapabilitySpec, step
+    from sourced_core.mcp_stdio import serve_mcp_stdio
+
+    store = Store(tmp_path / "friday.db")
+    src = store.add_source(Source(id="friday", kind="chat", text="I can meet Friday this week."))
+    q = store.cut_quote("friday", "I can meet Friday this week.").quotes[0]
+    guess = store.add_claim(Claim(label="availability", quotes=[q.id], wording="Fridays work for me", judge="llm"))
+
+    # 1. Default list_claims() hides unreviewed guesses; set_use("public"|"project") is refused before review
+    assert store.list_claims() == []
+    with pytest.raises(ValueError, match="only confirmed or corrected"):
+        store.set_use(guess.id, "public", who="app")
+
+    # 2. Confirm guess + downstream plan, then correct guess -> "This Friday only"
+    store.review(guess.id, who="bilal", role="person", decision="confirmed")
+    assert store.set_use(guess.id, "project", who="bilal").scope == "project"
+    plan = store.add_claim(Claim(label="plan.calendar", wording="Book Fridays", cites=[guess.id], made_at="2026-11-27T10:00:00+00:00"))
+    store.review(plan.id, who="bilal", role="person", decision="confirmed")
+    assert [c.standing_wording for c in store.list_claims()] == ["Fridays work for me", "Book Fridays"]
+
+    store.review(guess.id, who="bilal", role="person", decision="corrected", corrected_value="This Friday only")
+    # Downstream plan automatically drops out of list_claims() and appears in stale_claims()!
+    assert [c.standing_wording for c in store.list_claims()] == ["This Friday only"]
+    assert [c.standing_wording for c in store.stale_claims()] == ["Book Fridays"]
+    with pytest.raises(ValueError, match="stale"):
+        store.set_use(plan.id, "project", who="app")
+
+    # Withdrawing use removes the claim from list_claims() too
+    store.withdraw_use(guess.id, who="bilal")
+    assert store.list_claims() == []
+
+    # 3. Layer 2 `step()` deterministic capability routing + `wrong_goal` redirect
+    frame = Frame(name="essay", author="Teacher", aim="Revise your claim using one detail", default_move="push_back")
+    caps = [
+        CapabilitySpec(id="cursive.push_back", move="push_back", medium="prose"),
+        CapabilitySpec(id="cursive.answer", move="answer", medium="worksheet"),
+    ]
+    d1 = step(frame, [], caps)
+    assert d1.capability == "cursive.push_back" and d1.assumption_basis == "author_aim"
+    d2 = step(frame, [], caps, person_redirect_move="answer", person_redirect_note="Explain the assignment first")
+    assert d2.capability == "cursive.answer" and d2.medium == "worksheet"
+    store.close()
+
+    # 4. Local MCP stdio roundtrip
+    mcp_db = tmp_path / "mcp.db"
+    reqs = "\n".join([
+        json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize"}),
+        json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
+            "name": "propose_claim",
+            "arguments": {"source_id": "s1", "source_text": "I can meet Friday this week.", "quote": "I can meet Friday this week.", "label": "avail", "wording": "Fridays work"},
+        }}),
+        json.dumps({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "list_claims", "arguments": {}}}),
+    ]) + "\n"
+    out_buf = io.StringIO()
+    serve_mcp_stdio(mcp_db, inp=io.StringIO(reqs), out=out_buf)
+    resps = [json.loads(ln) for ln in out_buf.getvalue().splitlines() if ln.strip()]
+    assert resps[0]["result"]["serverInfo"]["name"] == "sourced-core"
+    prop_data = json.loads(resps[1]["result"]["content"][0]["text"])
+    assert prop_data["state"] == "guessed"
+    # Default MCP list_claims returns [] until reviewed!
+    list_data = json.loads(resps[2]["result"]["content"][0]["text"])
+    assert list_data["claims"] == []

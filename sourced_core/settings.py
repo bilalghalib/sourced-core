@@ -1,4 +1,4 @@
-"""Project settings and frame files (YAML)."""
+"""Project settings and frame files (YAML), including author + declared aim."""
 
 from __future__ import annotations
 
@@ -22,8 +22,12 @@ class LabelSpec(BaseModel):
 
 
 class Frame(BaseModel):
-    """The fixed list of labels for a project."""
+    """The fixed list of labels + explicit author aim for an activity or research run."""
 
+    name: str = ""
+    author: str = ""
+    aim: str = ""
+    default_move: str = ""
     pick: PickMode = "many"
     labels: list[LabelSpec] = Field(default_factory=list)
 
@@ -52,10 +56,23 @@ def parse_frame_dict(data: dict[str, Any]) -> Frame:
         elif isinstance(entry, dict):
             for k, v in entry.items():
                 if isinstance(v, dict):
-                    parsed.append(LabelSpec(name=str(k).strip(), value_type=str(v["value"]) if "value" in v else None, description=str(v.get("description", ""))))
+                    parsed.append(
+                        LabelSpec(
+                            name=str(k).strip(),
+                            value_type=str(v["value"]) if "value" in v else None,
+                            description=str(v.get("description", "")),
+                        )
+                    )
                 else:
                     parsed.append(LabelSpec(name=str(k).strip(), description=str(v or "")))
-    return Frame(pick=data.get("pick", "many"), labels=parsed)
+    return Frame(
+        name=str(data.get("name") or ""),
+        author=str(data.get("author") or data.get("by") or ""),
+        aim=str(data.get("aim") or data.get("telos") or data.get("declared_goal") or ""),
+        default_move=str(data.get("default_move") or ""),
+        pick=data.get("pick", "many"),
+        labels=parsed,
+    )
 
 
 def load_frame(path: str | pathlib.Path) -> Frame:

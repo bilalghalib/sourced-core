@@ -1,4 +1,4 @@
-"""Core data records using the eight canonical words and five states."""
+"""Core data records using the eight canonical words and clear states."""
 
 from __future__ import annotations
 
@@ -13,14 +13,14 @@ SourceKind = Literal["text", "transcript", "chat"]
 MatchKind = Literal["exact", "normalised", "near"]
 MatchOutcome = Literal["exact", "normalised", "stitched", "near", "not_found"]
 Polarity = Literal["affirms", "denies"]
-Decision = Literal["confirmed", "corrected", "not_true"]
-ClaimState = Literal["guessed", "confirmed", "corrected", "not_true", "assumed"]
+Decision = Literal["confirmed", "corrected", "not_true", "wrong_goal"]
+ClaimState = Literal["guessed", "confirmed", "corrected", "not_true", "wrong_goal", "assumed"]
 UseScope = Literal["private", "project", "public"]
 
 MATCH_OUTCOMES: tuple[str, ...] = ("exact", "normalised", "stitched", "near", "not_found")
 POLARITIES: tuple[str, ...] = ("affirms", "denies")
-DECISIONS: tuple[str, ...] = ("confirmed", "corrected", "not_true")
-CLAIM_STATES: tuple[str, ...] = ("guessed", "confirmed", "corrected", "not_true", "assumed")
+DECISIONS: tuple[str, ...] = ("confirmed", "corrected", "not_true", "wrong_goal")
+CLAIM_STATES: tuple[str, ...] = ("guessed", "confirmed", "corrected", "not_true", "wrong_goal", "assumed")
 USE_SCOPES: tuple[str, ...] = ("private", "project", "public")
 
 
@@ -33,14 +33,16 @@ def sha256_hex(text: str) -> str:
 
 
 def normalize_decision(raw: str) -> Decision:
-    cleaned = raw.strip().lower().replace("-", "_")
-    if cleaned in ("not true", "not_true", "false", "reject", "rejected"):
+    cleaned = raw.strip().lower().replace("-", "_").replace(" ", "_")
+    if cleaned in ("not_true", "false", "reject", "rejected"):
         return "not_true"
     if cleaned in ("confirm", "confirmed", "yes", "keep"):
         return "confirmed"
     if cleaned in ("correct", "corrected", "edit"):
         return "corrected"
-    raise ValueError(f"Unknown review decision: {raw!r}. Expected confirmed, corrected, or not_true.")
+    if cleaned in ("wrong_goal", "redirect", "contest", "contested"):
+        return "wrong_goal"
+    raise ValueError(f"Unknown review decision: {raw!r}. Expected confirmed, corrected, not_true, or wrong_goal.")
 
 
 class WordTiming(BaseModel):
@@ -124,6 +126,7 @@ class Claim(BaseModel):
     quotes: list[str] = Field(default_factory=list)
     wording: str = ""
     cites: list[str] = Field(default_factory=list)
+    unanticipated: bool = False
     confidence: float = Field(default=0.0, ge=0.0, le=1.0)
     reason: str = ""
     judge: str = ""
@@ -146,13 +149,14 @@ class ProposedClaim(BaseModel):
     proposed_quotes: list[str] = Field(default_factory=list)
     sentence_numbers: list[int] = Field(default_factory=list)
     wording: str = ""
+    unanticipated: bool = False
     confidence: float = Field(default=0.0, ge=0.0, le=1.0)
     reason: str = ""
     judge: str = ""
 
 
 class Review(BaseModel):
-    """A named human's add-only decision on a claim."""
+    """A named human's add-only decision on a claim (or redirect of a frame's aim)."""
 
     model_config = ConfigDict(frozen=True)
     id: str = Field(default_factory=lambda: f"r_{uuid.uuid4().hex[:12]}")
@@ -165,7 +169,7 @@ class Review(BaseModel):
 
 
 class Use(BaseModel):
-    """Where a claim may go."""
+    """Where a reviewed claim may go."""
 
     model_config = ConfigDict(frozen=True)
     id: str = Field(default_factory=lambda: f"u_{uuid.uuid4().hex[:12]}")

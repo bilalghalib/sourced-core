@@ -138,7 +138,7 @@ def cmd_review(args: argparse.Namespace) -> int:
 def cmd_show(args: argparse.Namespace) -> int:
     store = Store(args.db)
     out = []
-    for sc in store.what_stands(quote_id=args.quote_id or "", include_guessed=True)[: args.limit]:
+    for sc in store.list_claims(quote_id=args.quote_id or "", include_guessed=True)[: args.limit]:
         q = sc.resolved_quotes[0] if sc.resolved_quotes else None
         src = store.get_source(q.source) if q else None
         sep = "&" if (src and "?" in src.origin) else "?"
@@ -238,6 +238,11 @@ def build_parser() -> argparse.ArgumentParser:
     tr.add_argument("--llm-model", default="google/gemini-2.5-flash-lite")
     tr.add_argument("--json", action="store_true")
     tr.set_defaults(func=cmd_try)
+
+    mcp_p = sub.add_parser("mcp", help="Serve local stdio MCP tools over a shared sourced.db file.")
+    mcp_p.add_argument("--db", required=True)
+    mcp_p.add_argument("--frame", default="")
+    mcp_p.set_defaults(func=lambda a: __import__("sourced_core.mcp_stdio", fromlist=["serve_mcp_stdio"]).serve_mcp_stdio(a.db, a.frame))
     return p
 
 

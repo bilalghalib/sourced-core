@@ -1,0 +1,164 @@
+"""Zero-dependency local MCP stdio server (`sourced-core mcp --db record.db`).
+
+Allows Claude Desktop, Cursor, Antigravity, or Open WebUI to share one local `sourced.db`
+with Ropemate, Community AI, and CLI workflows—without any cloud server or Chrome plugin.
+"""
+
+from __future__ import annotations
+
+import json
+import pathlib
+import sys
+from typing import Any, Optional, TextIO
+
+from .models import Claim, Source
+from .settings import Frame, load_frame
+from .store import Store
+
+MCP_TOOLS = [
+    {
+        "name": "read_frame",
+        "description": "Read the active frame's author, declared aim, default move, and labels.",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "list_claims",
+        "description": "List confirmed, non-stale claims (or include pending guesses / stale plans).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "include_guessed": {"type": "boolean", "default": False},
+                "include_stale": {"type": "boolean", "default": False},
+            },
+        },
+    },
+    {
+        "name": "propose_claim",
+        "description": "Cut an exact quote from source text and record a guessed claim (never confirmed until human review).",
+        "inputSchema": {
+            "type": "object",
+            "required": ["source_id", "source_text", "quote", "label"],
+            "properties": {
+                "source_id": {"type": "string"},
+                "source_text": {"type": "string"},
+                "quote": {"type": "string"},
+                "label": {"type": "string"},
+                "wording": {"type": "string", "default": ""},
+                "polarity": {"type": "string", "enum": ["affirms", "denies"], "default": "affirms"},
+            },
+        },
+    },
+    {
+        "name": "record_review",
+        "description": "Record a human's append-only decision (confirmed, corrected, not_true, wrong_goal) on a claim.",
+        "inputSchema": {
+            "type": "object",
+            "required": ["claim_id", "who", "role", "decision"],
+            "properties": {
+                "claim_id": {"type": "string"},
+                "who": {"type": "string"},
+                "role": {"type": "string"},
+                "decision": {"type": "string", "enum": ["confirmed", "corrected", "not_true", "wrong_goal"]},
+                "corrected_value": {"type": "string"},
+            },
+        },
+    },
+]
+
+
+def handle_mcp_request(store: Store, frame: Optional[Frame], msg: dict[str, Any]) -> Optional[dict[str, Any]]:
+    method = msg.get("method", "")
+    req_id = msg.get("id")
+    if req_id is None:
+        return None  # JSON-RPC notification
+
+    def _ok(result: Any) -> dict[str, Any]:
+        return {"jsonrpc": "2.0", "id": req_id, "result": result}
+
+    def _err(code: int, message: str) -> dict[str, Any]:
+        return {"jsonrpc": "2.0", "id": req_id, "error": {"code": code, "message": message}}
+
+    if method == "initialize":
+        return _ok({
+            "protocolVersion": "2024-11-05",
+            "capabilities": {"tools": {}},
+            "serverInfo": {"name": "sourced-core", "version": "0.2.0"},
+        })
+    if method == "tools/list":
+        return _ok({"tools": MCP_TOOLS})
+    if method == "tools/call":
+        params = msg.get("params") or {}
+        name = params.get("name")
+        args = params.get("arguments") or {}
+        try:
+            if name == "read_frame":
+                data = frame.model_dump() if frame else {"name": "", "author": "", "aim": "", "labels": []}
+            elif name == "list_claims":
+                items = store.list_claims(
+                    include_guessed=bool(args.get("include_guessed", False)),
+                    include_stale=bool(args.get("include_stale", False)),
+                )
+                data = {
+                    "claims": [
+                        {
+                            "claim_id": sc.claim.id,
+                            "label": sc.standing_label,
+                            "wording": sc.standing_wording,
+                            "state": sc.state,
+                            "stale": sc.stale,
+                            "quotes": [q.text for q in sc.resolved_quotes],
+                        }
+                        for sc in items
+                    ],
+                    "stale_count": len(store.stale_claims()),
+                }
+            elif name == "propose_claim":
+                src = Source(id=str(args["source_id"]), kind="chat", text=str(args["source_text"]))
+                store.add_source(src)
+                res = store.cut_quote(src.id, str(args["quote"]))
+                if not res.quotes:
+                    return _err(-32602, f"Quote not found in source_text (outcome={res.outcome})")
+                c = store.add_claim(
+                    Claim(
+                        label=str(args["label"]),
+                        polarity="denies" if args.get("polarity") == "denies" else "affirms",
+                        quotes=[q.id for q in res.quotes],
+                        wording=str(args.get("wording") or ""),
+                        judge="mcp_client",
+                    )
+                )
+                data = {"claim_id": c.id, "state": "guessed", "match_outcome": res.outcome, "cut_quotes": [q.text for q in res.quotes]}
+            elif name == "record_review":
+                rev = store.review(
+                    str(args["claim_id"]),
+                    who=str(args["who"]),
+                    role=str(args["role"]),
+                    decision=str(args["decision"]),
+                    corrected_value=args.get("corrected_value"),
+                )
+                sc = store.resolve_claim(rev.claim)
+                data = {"review_id": rev.id, "claim_id": rev.claim, "state": sc.state, "standing_wording": sc.standing_wording}
+            else:
+                return _err(-32601, f"Unknown tool: {name!r}")
+            return _ok({"content": [{"type": "text", "text": json.dumps(data, ensure_ascii=False)}]})
+        except Exception as exc:
+            return _err(-32000, str(exc))
+
+    return _err(-32601, f"Method not found: {method!r}")
+
+
+def serve_mcp_stdio(db_path: str | pathlib.Path, frame_path: str = "", inp: TextIO = sys.stdin, out: TextIO = sys.stdout) -> int:
+    store = Store(db_path)
+    frame = load_frame(frame_path) if frame_path else None
+    try:
+        for line in inp:
+            line = line.strip()
+            if not line:
+                continue
+            resp = handle_mcp_request(store, frame, json.loads(line))
+            if resp is not None:
+                out.write(json.dumps(resp, ensure_ascii=False) + "\n")
+                out.flush()
+    finally:
+        store.close()
+    return 0
