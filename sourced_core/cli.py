@@ -166,6 +166,37 @@ def cmd_sheet(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_try(args: argparse.Namespace) -> int:
+    from .judges import JudgeStats, make_cascade_judge, make_keyword_judge, make_numbered_llm_judge
+    from .settings import load_frame
+    from .try_eval import evaluate_judges, format_try_table, load_eval_jsonl
+
+    rows, inferred_frame = load_eval_jsonl(args.gold)
+    frame = load_frame(args.frame) if args.frame else inferred_frame
+    wanted = [j.strip().lower() for j in args.judges.split(",") if j.strip()]
+    judges: dict = {}
+    for name in wanted:
+        if name in ("keyword", "local"):
+            judges[name] = (make_keyword_judge(), None)
+        elif name == "llm":
+            st = JudgeStats()
+            judges[f"llm ({args.llm_model})"] = (make_numbered_llm_judge(model=args.llm_model, stats=st), st)
+        elif name == "cascade":
+            st = JudgeStats()
+            fast_fn = make_keyword_judge()
+            llm_fn = make_numbered_llm_judge(model=args.llm_model, stats=st)
+            judges["cascade"] = (make_cascade_judge(fast_fn, llm_fn, stats=st), st)
+        else:
+            raise SystemExit(f"Unknown judge {name!r}. Supported: keyword, local, llm, cascade.")
+
+    table_rows = evaluate_judges(rows, frame, judges)
+    if args.json:
+        print(json.dumps([r.to_dict() for r in table_rows], indent=2))
+    else:
+        print(format_try_table(table_rows))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="sourced-core", description="Keep exact words, review claims, share one SQLite record.")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -199,6 +230,14 @@ def build_parser() -> argparse.ArgumentParser:
     csv_p.add_argument("--who", default="reviewer")
     csv_p.add_argument("--role", default="researcher")
     csv_p.set_defaults(func=cmd_sheet)
+
+    tr = sub.add_parser("try", help="Benchmark candidate judges against a project eval.jsonl gold file.")
+    tr.add_argument("--gold", required=True)
+    tr.add_argument("--frame", default="")
+    tr.add_argument("--judges", default="keyword")
+    tr.add_argument("--llm-model", default="google/gemini-2.5-flash-lite")
+    tr.add_argument("--json", action="store_true")
+    tr.set_defaults(func=cmd_try)
     return p
 
 

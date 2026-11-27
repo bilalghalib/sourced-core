@@ -1,0 +1,10 @@
+{"id":"trap_neg_01","text":"I'm definitely not sad right now, just tired from travel.","expected":[{"label":"emotion.sadness","polarity":"denies"}],"trap":"negation"}
+{"id":"trap_neg_02","text":"We decided not to move the gallery to the basement.","expected":[{"label":"decision.gallery","polarity":"denies"}],"trap":"negation"}
+{"id":"trap_empty_01","text":"Hey, can you hear me okay on these AirPods?","expected":[],"trap":"small_talk"}
+{"id":"trap_empty_02","text":"Thanks everyone, let's take a five minute break.","expected":[],"trap":"small_talk"}
+{"id":"trap_multi_01","text":"Thank you for fixing the lighting, though I am still frustrated with the acoustics.","expected":[{"label":"feedback.gratitude","polarity":"affirms"},{"label":"feedback.frustration","polarity":"affirms"}],"trap":"multi_label"}
+{"id":"public_gr_01","text":"We can go over the hour if we choose to do so, or we can reduce the time to two minutes.","expected":[{"label":"policy.public_comment","polarity":"affirms"}],"trap":"real_transcript"}
+{"id":"public_gr_02","text":"I formally object to the public being locked out of this meeting.","expected":[{"label":"access.room_capacity","polarity":"affirms"}],"trap":"real_transcript"}
+{"id":"ropemate_01","text":"I really prefer simple pages with images first and no busy sidebars.","expected":[{"label":"taste.simplicity","polarity":"affirms"}],"trap":"real_chat"}
+{"id":"ropemate_02","text":"From now on let's keep the portfolio titles in French.","expected":[{"label":"decision.language","polarity":"affirms"}],"trap":"real_chat"}
+{"id":"ropemate_03","text":"Can you nudge the header logo two pixels left?","expected":[],"trap":"edit_detail"}

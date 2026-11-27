@@ -268,3 +268,49 @@ def test_grand_rapids_and_contraction_boundary_cases(tmp_path: pathlib.Path) -> 
     assert r_ar.outcome == "normalised"
     assert r_ar.quotes[0].text == "وعليهم عون، فإن ذاكرون من عوارض النفس."
     store.close()
+
+
+def test_shared_quote_check_cases_fixture() -> None:
+    import json
+
+    fixture_path = pathlib.Path(__file__).resolve().parent / "quote_check_cases.json"
+    data = json.loads(fixture_path.read_text(encoding="utf-8"))
+    src = Source(id="shared-fixture", kind="transcript", text=data["source_text"])
+    for case in data["cases"]:
+        res = check_quote(src, case["proposed"])
+        assert res.outcome == case["expected_outcome"], case["name"]
+        assert [q.text for q in res.quotes] == case["expected_quotes"], case["name"]
+
+
+def test_try_eval_and_judges_rank_by_wrong_claims() -> None:
+    from sourced_core import evaluate_judges, format_try_table, load_eval_jsonl
+    from sourced_core.judges import JudgeStats, make_cascade_judge, make_keyword_judge, make_numbered_llm_judge
+
+    gold_path = pathlib.Path(__file__).resolve().parents[1] / "examples" / "eval_traps.jsonl"
+    rows, frame = load_eval_jsonl(gold_path)
+
+    # A mock LLM that points cleanly to sentence [1] on the negation trap and stays silent on empty turns
+    def fake_transport(url: str, payload: dict) -> dict:
+        prompt = payload["messages"][0]["content"]
+        if "definitely not sad" in prompt:
+            out = [{"label": "emotion.sadness", "polarity": "denies", "sentence_numbers": [1], "confidence": 0.95}]
+        elif "simple pages" in prompt:
+            out = [{"label": "taste.simplicity", "polarity": "affirms", "sentence_numbers": [1], "confidence": 0.92}]
+        else:
+            out = []
+        import json
+
+        return {"choices": [{"message": {"content": json.dumps(out)}}], "usage": {"cost": 0.0001}}
+
+    llm_stats = JudgeStats()
+    llm_fn = make_numbered_llm_judge(model="mock-llm", stats=llm_stats, transport=fake_transport)
+    kw_fn = make_keyword_judge()
+    casc_stats = JudgeStats()
+    casc_fn = make_cascade_judge(kw_fn, llm_fn, stats=casc_stats)
+
+    res = evaluate_judges(rows, frame, {"keyword": (kw_fn, None), "mock_llm": (llm_fn, llm_stats), "cascade": (casc_fn, casc_stats)})
+    assert res[0].judge == "mock_llm"
+    assert res[0].wrong_claims == 0
+    assert res[0].quotes_clean_pct == 100.0
+    table = format_try_table(res)
+    assert "mock_llm" in table and "Wrong" in table

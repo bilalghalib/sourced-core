@@ -1,0 +1,50 @@
+{
+  "source_text": "We can go over the hour if we choose to do so, or we can reduce the time to two minutes. Interlude here. This allows for some flexibility as needed. Previously: we all need to think globally and act locally at this very moment. Next speaker: this is a, A business meeting. Closing: But don't want to waste your time watching me trying to find my way around this.",
+  "cases": [
+    {
+      "name": "exact_substring",
+      "proposed": "We can go over the hour if we choose to do so, or we can reduce the time to two minutes.",
+      "expected_outcome": "exact",
+      "expected_quotes": ["We can go over the hour if we choose to do so, or we can reduce the time to two minutes."]
+    },
+    {
+      "name": "normalised_case_and_punctuation",
+      "proposed": "We all need to think globally and act locally at this very moment",
+      "expected_outcome": "normalised",
+      "expected_quotes": ["we all need to think globally and act locally at this very moment."]
+    },
+    {
+      "name": "normalised_curly_apostrophe",
+      "proposed": "but don’t want to waste your time watching me",
+      "expected_outcome": "normalised",
+      "expected_quotes": ["But don't want to waste your time watching me"]
+    },
+    {
+      "name": "stitched_ellipsis_splits_into_two",
+      "proposed": "We can go over the hour if we choose to do so, or we can reduce the time to two minutes... This allows for some flexibility as needed.",
+      "expected_outcome": "stitched",
+      "expected_quotes": [
+        "We can go over the hour if we choose to do so, or we can reduce the time to two minutes",
+        "This allows for some flexibility as needed."
+      ]
+    },
+    {
+      "name": "near_deleted_stutter",
+      "proposed": "this is a business meeting.",
+      "expected_outcome": "near",
+      "expected_quotes": ["this is a, A business meeting."]
+    },
+    {
+      "name": "near_expanded_contraction_keeps_negation",
+      "proposed": "do not want to waste your time watching me trying to find my way around this",
+      "expected_outcome": "near",
+      "expected_quotes": ["don't want to waste your time watching me trying to find my way around this."]
+    },
+    {
+      "name": "not_found_fabricated",
+      "proposed": "The committee voted unanimously to build a new swimming pool.",
+      "expected_outcome": "not_found",
+      "expected_quotes": []
+    }
+  ]
+}
