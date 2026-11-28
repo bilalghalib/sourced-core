@@ -381,3 +381,74 @@ def test_friday_invariants_step_router_and_mcp_stdio(tmp_path: pathlib.Path) -> 
     # Default MCP list_claims returns [] until reviewed!
     list_data = json.loads(resps[2]["result"]["content"][0]["text"])
     assert list_data["claims"] == []
+
+
+def test_studio_frame_routes_only_to_available_allowed_moves(tmp_path: pathlib.Path) -> None:
+    from sourced_core import CapabilitySpec, step
+    from sourced_core.models import StandingClaim
+
+    path = tmp_path / "frame.yaml"
+    path.write_text(
+        "name: revision\nauthor: Mira\naim: Help writers test a claim.\ndefault_move: push_back\n"
+        "labels: [revision]\nallowed_redirects: [answer, organize]\n", encoding="utf-8",
+    )
+    frame = load_frame(path)
+    caps = [
+        CapabilitySpec("coach.challenge", "push_back"),
+        CapabilitySpec("coach.explain", "answer"),
+        CapabilitySpec("coach.plan", "organize", requires_confirmed=True),
+        CapabilitySpec("coach.score", "score"),
+    ]
+    default = step(frame, [], caps)
+    assert (default.capability, default.assumption) == ("coach.challenge", "Help writers test a claim.")
+    assert frame.author == "Mira" and frame.label_names == ["revision"]
+    assert step(frame, [], caps, person_redirect_move="answer").capability == "coach.explain"
+    with pytest.raises(ValueError, match="outside this frame"):
+        step(frame, [], caps, person_redirect_move="score")
+    with pytest.raises(ValueError, match="no available host capability"):
+        step(frame, [], caps, person_redirect_move="organize")
+    with pytest.raises(ValueError, match="Default move"):
+        step(frame, [], caps[1:])
+    saved_aim = StandingClaim(
+        claim=Claim(label="aim.score"), state="confirmed", standing_wording="Score this.",
+        standing_label="aim.score",
+    )
+    assert step(frame, [saved_aim], caps).capability == "coach.challenge"
+    frame.allowed_redirects = []
+    with pytest.raises(ValueError, match="outside this frame"):
+        step(frame, [], caps, person_redirect_move="answer")
+
+    path.write_text("name: old-frame\ndefault_move: push_back\n", encoding="utf-8")
+    legacy = load_frame(path)
+    assert step(legacy, [], caps, person_redirect_move="unknown").move == "push_back"
+    assert step(legacy, [saved_aim], caps, person_redirect_move="unknown").move == "score"
+    assert step(legacy, [], caps, person_redirect_move="answer").move == "answer"
+
+
+def test_check_prompt_sends_intent_only_after_a_saved_read(tmp_path, monkeypatch, capsys):
+    import io
+    import json
+    from sourced_core import cli
+
+    draft = tmp_path / "prompt.md"
+    read = tmp_path / "cold.json"
+    intent = tmp_path / "intent.md"
+    draft.write_text("Ask one question.", encoding="utf-8")
+    intent.write_text("Explain first when asked.", encoding="utf-8")
+    calls = []
+    cold = {"draft_sha256": "abc", "cases": [], "inferred_aim": "Reflect"}
+
+    def transport(request, timeout):
+        calls.append((request.full_url, json.loads(request.data)))
+        result = cold if request.full_url.endswith("/read") else {"revised_prompt": "Explain on request."}
+        return io.BytesIO(json.dumps(result).encode())
+
+    monkeypatch.setattr(cli, "urlopen", transport)
+    assert cli.main(["check-prompt", str(draft)]) == 0
+    read.write_text(capsys.readouterr().out, encoding="utf-8")
+    assert calls[0] == ("http://127.0.0.1:8000/v1/public/prompt-walkthrough/read", {"draft": "Ask one question."})
+    with pytest.raises(SystemExit, match="both --read and --intent"):
+        cli.main(["check-prompt", str(draft), "--intent", str(intent)])
+    assert cli.main(["check-prompt", str(draft), "--read", str(read), "--intent", str(intent), "--author", "Mira"]) == 0
+    assert calls[1][0].endswith("/revise")
+    assert calls[1][1] == {"draft": "Ask one question.", "intent": "Explain first when asked.", "read": cold, "author": "Mira"}

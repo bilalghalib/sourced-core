@@ -18,7 +18,7 @@ from .store import Store
 MCP_TOOLS = [
     {
         "name": "read_frame",
-        "description": "Read the active frame's author, declared aim, default move, and labels.",
+        "description": "Read the active frame's author, declared aim, default move, allowed redirects, and labels.",
         "inputSchema": {"type": "object", "properties": {}},
     },
     {
@@ -82,7 +82,7 @@ def handle_mcp_request(store: Store, frame: Optional[Frame], msg: dict[str, Any]
         return _ok({
             "protocolVersion": "2024-11-05",
             "capabilities": {"tools": {}},
-            "serverInfo": {"name": "sourced-core", "version": "0.2.0"},
+            "serverInfo": {"name": "sourced-core", "version": "0.3.0.dev0"},
         })
     if method == "tools/list":
         return _ok({"tools": MCP_TOOLS})
@@ -92,7 +92,7 @@ def handle_mcp_request(store: Store, frame: Optional[Frame], msg: dict[str, Any]
         args = params.get("arguments") or {}
         try:
             if name == "read_frame":
-                data = frame.model_dump() if frame else {"name": "", "author": "", "aim": "", "labels": []}
+                data = (frame or Frame()).model_dump()
             elif name == "list_claims":
                 items = store.list_claims(
                     include_guessed=bool(args.get("include_guessed", False)),

@@ -6,6 +6,8 @@ import argparse
 import json
 import pathlib
 from collections import Counter
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 
 from .check import _hydrate_char_timings
 from .models import Claim, Source, WordTiming
@@ -197,6 +199,41 @@ def cmd_try(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_check_prompt(args: argparse.Namespace) -> int:
+    if bool(args.read) != bool(args.intent) or (args.author and not args.intent):
+        raise SystemExit("The comparison needs both --read and --intent. --author is optional for that step.")
+    try:
+        draft = args.prompt.read_text(encoding="utf-8")
+        payload = {"draft": draft}
+        stage = "read"
+        if args.read:
+            stage = "revise"
+            payload.update(
+                read=json.loads(args.read.read_text(encoding="utf-8")),
+                intent=args.intent.read_text(encoding="utf-8"),
+            )
+            if args.author:
+                payload["author"] = args.author
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"Could not read walkthrough input: {exc}") from exc
+
+    url = f"{args.api_base.rstrip('/')}/v1/public/prompt-walkthrough/{stage}"
+    request = Request(url, data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"})
+    try:
+        with urlopen(request, timeout=120) as response:
+            result = json.load(response)
+    except HTTPError as exc:
+        try:
+            detail = json.load(exc).get("detail") or exc.reason
+        except (ValueError, AttributeError):
+            detail = exc.reason
+        raise SystemExit(f"Walkthrough request failed (HTTP {exc.code}): {detail}") from exc
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"Could not read a walkthrough response from {url}: {exc}") from exc
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="sourced-core", description="Keep exact words, review claims, share one SQLite record.")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -238,6 +275,14 @@ def build_parser() -> argparse.ArgumentParser:
     tr.add_argument("--llm-model", default="google/gemini-2.5-flash-lite")
     tr.add_argument("--json", action="store_true")
     tr.set_defaults(func=cmd_try)
+
+    check = sub.add_parser("check-prompt", help="Run Studio's prompt walkthrough against a Sourced API.")
+    check.add_argument("prompt", type=pathlib.Path, help="Draft system prompt (text file)")
+    check.add_argument("--api-base", default="http://127.0.0.1:8000", help="Sourced API to send the draft to")
+    check.add_argument("--read", type=pathlib.Path, help="JSON output from the initial cold read")
+    check.add_argument("--intent", type=pathlib.Path, help="Author's intent (text file)")
+    check.add_argument("--author", default="", help="Author name for the exported frame")
+    check.set_defaults(func=cmd_check_prompt)
 
     mcp_p = sub.add_parser("mcp", help="Serve local stdio MCP tools over a shared sourced.db file.")
     mcp_p.add_argument("--db", required=True)

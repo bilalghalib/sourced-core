@@ -28,6 +28,8 @@ class Frame(BaseModel):
     author: str = ""
     aim: str = ""
     default_move: str = ""
+    # None preserves legacy frames that defer all redirect choices to the host.
+    allowed_redirects: Optional[list[str]] = None
     pick: PickMode = "many"
     labels: list[LabelSpec] = Field(default_factory=list)
 
@@ -70,6 +72,7 @@ def parse_frame_dict(data: dict[str, Any]) -> Frame:
         author=str(data.get("author") or data.get("by") or ""),
         aim=str(data.get("aim") or data.get("telos") or data.get("declared_goal") or ""),
         default_move=str(data.get("default_move") or ""),
+        allowed_redirects=data.get("allowed_redirects"),
         pick=data.get("pick", "many"),
         labels=parsed,
     )

@@ -85,6 +85,36 @@ No cloud server or Chrome extension needed—point any MCP client at a local SQL
 
 Exposes `read_frame`, `list_claims`, `propose_claim`, and `record_review` over stdio.
 
+## Try a draft system prompt
+
+With the Sourced API running locally and its model provider configured, run the same walkthrough as Studio. Each reply is generated in a fresh conversation using your draft and one sample message. Your intent enters the second pass.
+
+```bash
+sourced-core check-prompt prompt.md > cold-read.json
+sourced-core check-prompt prompt.md --read cold-read.json --intent intent.md --author Mira > revision.json
+```
+
+The first call sends only the draft. The second sends the draft, recorded replies, and the intent you wrote. Both use the model configured on the API at `http://127.0.0.1:8000`. Use `--api-base` to select a different server. The comparison returns `revised_prompt` and `frame_yaml`.
+
+Save the exported YAML as `frame.yaml`. Supply the moves your app implements when it loads the frame.
+
+```python
+from sourced_core import CapabilitySpec, load_frame, step
+
+# This frame declares push_back as its default and allows an answer redirect.
+frame = load_frame("frame.yaml")
+moves = [
+    CapabilitySpec("coach.challenge", "push_back"),
+    CapabilitySpec("coach.explain", "answer"),
+]
+first = step(frame, [], moves)
+explanation = step(frame, [], moves, person_redirect_move="answer")
+```
+
+`allowed_redirects` holds the move names a person can choose instead of the default. An empty list permits none. With an explicit list, `step()` raises `ValueError` for a disallowed or unavailable redirect so the app can explain the options. Legacy frames that omit the field accept available moves and fall back to the saved aim or default when the host lacks the requested move.
+
+The walkthrough command and redirect enforcement require the **0.3 development version** in this checkout (`0.3.0.dev0`). Version 0.2.0 ignores the YAML field. From this package directory, run `uv pip install -e .` in your project environment to try the exported policy.
+
 ## Install & Benchmark Judges (`sourced-core try`)
 
 ```bash

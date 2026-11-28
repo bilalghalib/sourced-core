@@ -50,9 +50,16 @@ def step(
         raise ValueError("capabilities must not be empty")
 
     confirmed = [c for c in claims if c.state in ("confirmed", "corrected") and not c.stale and not c.withdrawn]
-    by_move = {cap.move: cap for cap in capabilities}
+    available = [cap for cap in capabilities if not cap.requires_confirmed or confirmed]
+    by_move = {cap.move: cap for cap in available}
+    allowed_redirects = frame.allowed_redirects
 
-    # 1. Explicit person redirect (`wrong_goal`) always overrides the frame author's default move
+    # A host can explain an unavailable redirect and ask what to do next.
+    if person_redirect_move and allowed_redirects is not None:
+        if person_redirect_move not in allowed_redirects:
+            raise ValueError(f"Redirect {person_redirect_move!r} is outside this frame's allowed redirects.")
+        if person_redirect_move not in by_move:
+            raise ValueError(f"Redirect {person_redirect_move!r} has no available host capability.")
     if person_redirect_move and person_redirect_move in by_move:
         chosen = by_move[person_redirect_move]
         return StepDecision(
@@ -69,7 +76,7 @@ def step(
     for sc in reversed(confirmed):
         if sc.standing_label.startswith("aim."):
             target_move = sc.standing_label.split("aim.", 1)[1]
-            if target_move in by_move:
+            if target_move in by_move and (allowed_redirects is None or target_move in allowed_redirects):
                 chosen = by_move[target_move]
                 return StepDecision(
                     capability=chosen.id,
@@ -84,19 +91,23 @@ def step(
     # 3. Otherwise follow the frame author's default move, exposing `author_aim` transparently
     if frame.default_move and frame.default_move in by_move:
         chosen = by_move[frame.default_move]
-        if not chosen.requires_confirmed or confirmed:
-            return StepDecision(
-                capability=chosen.id,
-                move=chosen.move,
-                medium=chosen.medium,
-                assumption=frame.aim,
-                assumption_basis="author_aim" if frame.aim else "none",
-                assumption_claim_id=None,
-                why=f"Following {frame.author or 'activity'} aim: {frame.aim}" if frame.aim else f"Default move {chosen.move}.",
-            )
+        return StepDecision(
+            capability=chosen.id,
+            move=chosen.move,
+            medium=chosen.medium,
+            assumption=frame.aim,
+            assumption_basis="author_aim" if frame.aim else "none",
+            assumption_claim_id=None,
+            why=f"Following {frame.author or 'activity'} aim: {frame.aim}" if frame.aim else f"Default move {chosen.move}.",
+        )
 
-    # 4. Safe fallback: first capability that does not require confirmed claims
-    fallback = next((c for c in capabilities if not c.requires_confirmed), capabilities[0])
+    if frame.default_move and allowed_redirects is not None:
+        raise ValueError(f"Default move {frame.default_move!r} has no available host capability.")
+
+    # Legacy frames may fall back to a host capability whose prerequisites are met.
+    if not available:
+        raise ValueError("No host capability can run without a confirmed claim.")
+    fallback = next((c for c in available if not c.requires_confirmed), available[0])
     return StepDecision(
         capability=fallback.id,
         move=fallback.move,
