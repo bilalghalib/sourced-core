@@ -49,10 +49,28 @@ def _tokenize_with_spans(text: str) -> list[tuple[str, int, int]]:
     return out
 
 
+def _lcs_len(a: str, b: str) -> int:
+    """Longest common subsequence length, bit-parallel (one big-int step per character of `a`)."""
+    masks: dict[str, int] = {}
+    for i, ch in enumerate(b):
+        masks[ch] = masks.get(ch, 0) | (1 << i)
+    full = (1 << len(b)) - 1
+    row = full
+    for ch in a:
+        hit = row & masks.get(ch, 0)
+        row = ((row + hit) | (row - hit)) & full
+    return len(b) - row.bit_count()
+
+
 def _similarity(a: str, b: str) -> float:
+    """Indel similarity `2 * LCS / (|a| + |b|)`: the same number from rapidfuzz, from the fallback, and from the TS twin."""
     if _rf_fuzz is not None:
         return float(_rf_fuzz.ratio(a, b)) / 100.0
-    return difflib.SequenceMatcher(None, a, b, autojunk=False).ratio()
+    total = len(a) + len(b)
+    if not total:
+        return 1.0
+    # Same arithmetic order as rapidfuzz (1 - distance/total, scaled to 100 and back) so both paths agree to the last bit.
+    return (1.0 - (total - 2 * _lcs_len(a, b)) / total) * 100.0 / 100.0
 
 
 def _word_diff(proposed: str, actual: str) -> str:
@@ -190,20 +208,28 @@ def _check_single_span(
         candidates = {max(0, i - 2) for i, w in enumerate(s_words) if w in p_set}
 
     best_score, best_span, p_joined = 0.0, None, " ".join(p_toks)
+    span_scores: dict[tuple[int, int], float] = {}  # neighbouring candidates keep landing on the same word span
+
+    def span_score(first: int, last: int) -> float:
+        key = (first, last)
+        if key not in span_scores:
+            span_scores[key] = _similarity(p_joined, " ".join(s_words[first : last + 1]))
+        return span_scores[key]
+
     for start_i in sorted(candidates):
         win_words = s_words[start_i : min(len(s_words), start_i + int(plen * 1.3) + 5)]
         blocks = [b for b in difflib.SequenceMatcher(None, p_toks, win_words, autojunk=False).get_matching_blocks() if b.size > 0]
         if not blocks:
             continue
         s_idx, e_idx = start_i + blocks[0].b, start_i + blocks[-1].b + blocks[-1].size - 1
-        score = _similarity(p_joined, " ".join(s_words[s_idx : e_idx + 1]))
+        score = span_score(s_idx, e_idx)
         for step_l in range(1, min(blocks[0].a, s_idx) + 1):
-            sc_l = _similarity(p_joined, " ".join(s_words[s_idx - step_l : e_idx + 1]))
+            sc_l = span_score(s_idx - step_l, e_idx)
             if sc_l > score:
                 s_idx, score = s_idx - step_l, sc_l
         rem_r = plen - (blocks[-1].a + blocks[-1].size)
         for step_r in range(1, min(max(0, rem_r), len(s_words) - 1 - e_idx) + 1):
-            sc_r = _similarity(p_joined, " ".join(s_words[s_idx : e_idx + step_r + 1]))
+            sc_r = span_score(s_idx, e_idx + step_r)
             if sc_r > score:
                 e_idx, score = e_idx + step_r, sc_r
         if score > best_score:

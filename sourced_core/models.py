@@ -16,12 +16,22 @@ Polarity = Literal["affirms", "denies"]
 Decision = Literal["confirmed", "corrected", "not_true", "wrong_goal"]
 ClaimState = Literal["guessed", "confirmed", "corrected", "not_true", "wrong_goal", "assumed"]
 UseScope = Literal["private", "project", "public"]
+EncounterThingKind = Literal["source", "representation"]
+EncounterAct = Literal[
+    "opened", "heard", "read", "replayed", "slowed", "skipped",
+    "stopped", "asked", "answered_check", "restated", "kept",
+]
 
 MATCH_OUTCOMES: tuple[str, ...] = ("exact", "normalised", "stitched", "near", "not_found")
 POLARITIES: tuple[str, ...] = ("affirms", "denies")
 DECISIONS: tuple[str, ...] = ("confirmed", "corrected", "not_true", "wrong_goal")
 CLAIM_STATES: tuple[str, ...] = ("guessed", "confirmed", "corrected", "not_true", "wrong_goal", "assumed")
 USE_SCOPES: tuple[str, ...] = ("private", "project", "public")
+ENCOUNTER_THING_KINDS: tuple[str, ...] = ("source", "representation")
+ENCOUNTER_ACTS: tuple[str, ...] = (
+    "opened", "heard", "read", "replayed", "slowed", "skipped",
+    "stopped", "asked", "answered_check", "restated", "kept",
+)
 
 
 def utc_now_iso() -> str:
@@ -166,6 +176,7 @@ class Review(BaseModel):
     decision: Decision
     corrected_value: Optional[str] = None
     when: str = Field(default_factory=utc_now_iso)
+    device: str = ""
 
 
 class Use(BaseModel):
@@ -192,3 +203,49 @@ class StandingClaim(BaseModel):
     use_scope: UseScope = "private"
     withdrawn: bool = False
     resolved_quotes: list[Quote] = Field(default_factory=list)
+
+
+class Encounter(BaseModel):
+    """A record that a person met a pointer in an app at a time.
+
+    Enforces the Encounter Protocol invariants:
+    - Met is not known (never promotes to a Claim).
+    - Source and re-presentation stay distinct (`thing_is`).
+    - Pointers and acts are stored; content is not.
+    """
+
+    model_config = ConfigDict(frozen=True)
+    id: str = Field(default_factory=lambda: f"e_{uuid.uuid4().hex[:12]}")
+    who: str = Field(..., min_length=1)
+    app: str = Field(..., min_length=1)
+    thing: str = Field(..., min_length=1)
+    thing_is: EncounterThingKind = "source"
+    maker: str = ""
+    beside: str = ""
+    axis: str = ""
+    axis_author: str = ""
+    act: EncounterAct = "read"
+    when: str = Field(default_factory=utc_now_iso)
+
+
+class StandingEncounter(BaseModel):
+    """Resolved encounter carrying worked-out pass count, return gap, and fade state."""
+
+    model_config = ConfigDict(frozen=True)
+    encounter: Encounter
+    pass_number: int = Field(..., ge=1)
+    is_first_sight: bool
+    gap_seconds: Optional[float] = None
+    faded: bool = False
+
+
+class AloudMirror(BaseModel):
+    """Humble 'what I think you know, met, and might want to correct' mirror (IRIS + Prompt 3)."""
+
+    model_config = ConfigDict(frozen=True)
+    who: str = ""
+    confirmed: list[dict] = Field(default_factory=list)
+    questions: list[dict] = Field(default_factory=list)
+    encounters: list[dict] = Field(default_factory=list)
+    stale: list[dict] = Field(default_factory=list)
+    spoken_lines: list[str] = Field(default_factory=list)

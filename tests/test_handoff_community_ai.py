@@ -97,3 +97,29 @@ def test_transcript_explorer_to_community_ai_and_back_roundtrip(tmp_path: pathli
     assert shown[0]["speaker_state"] == "corrected"
     assert shown[0]["quote_text"] == original_words
     assert shown[0]["audio_link"] == "https://youtu.be/p9MDvAVt1EQ?t=170s"
+
+    # 5. Redirecting a topic label via `wrong_goal` updates the standing label in BOTH sourced-core and Community AI
+    #    while keeping the original provisional label and quote untouched!
+    theme_claim_id = target["claim_id"]
+    original_theme = target["theme"]
+    store = Store(shared_db)
+    store.review(theme_claim_id, who="bilal", role="researcher", decision="wrong_goal", corrected_value="public_comment_time_limits")
+    resolved_theme = store.resolve_claim(theme_claim_id)
+    assert resolved_theme.standing_label == "public_comment_time_limits"
+    assert resolved_theme.claim.label == original_theme
+    store.close()
+
+    cai_after_redirect = load_quotes_from_sourced_db(shared_db)
+    redirected_row = next(q for q in cai_after_redirect["quotes"] if q["quote_id"] == original_quote_id)
+    assert redirected_row["theme"] == "public_comment_time_limits"
+    assert redirected_row["original_theme"] == original_theme
+    assert redirected_row["reviewer_status"] == "wrong_goal"
+    assert redirected_row["quote_text"] == original_words
+
+    show_buf2 = io.StringIO()
+    with redirect_stdout(show_buf2):
+        sourced_cli_main(["show", "--db", str(shared_db), "--quote-id", original_quote_id])
+    shown_after_redirect = json.loads(show_buf2.getvalue())
+    theme_shown = next(item for item in shown_after_redirect if item["claim_id"] == theme_claim_id)
+    assert theme_shown["label"] == "public_comment_time_limits"
+    assert theme_shown["original_label"] == original_theme

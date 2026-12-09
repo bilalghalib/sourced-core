@@ -452,3 +452,59 @@ def test_check_prompt_sends_intent_only_after_a_saved_read(tmp_path, monkeypatch
     assert cli.main(["check-prompt", str(draft), "--read", str(read), "--intent", str(intent), "--author", "Mira"]) == 0
     assert calls[1][0].endswith("/revise")
     assert calls[1][1] == {"draft": "Ask one question.", "intent": "Explain first when asked.", "read": cold, "author": "Mira"}
+
+
+def test_reimport_with_changed_text_reanchors_or_marks_stale(tmp_path: pathlib.Path) -> None:
+    store = Store(tmp_path / "reimport.db")
+    first = "I love simple pages. I want to book Fridays. Tea is good."
+    store.add_source(Source(id="chat-1", kind="chat", text=first))
+    q_fri = store.cut_quote("chat-1", "I want to book Fridays.").quotes[0]
+    q_tea = store.cut_quote("chat-1", "Tea is good.").quotes[0]
+    c_fri = store.add_claim(Claim(label="plan.day", quotes=[q_fri.id], wording="Book Fridays"))
+    c_tea = store.add_claim(Claim(label="taste.tea", quotes=[q_tea.id]))
+    store.review(c_fri.id, "bilal", "speaker", "confirmed")
+    store.review(c_tea.id, "bilal", "speaker", "confirmed")
+    brief = store.add_claim(Claim(label="brief.week", wording="Fridays with tea", cites=[c_fri.id, c_tea.id]))
+    store.review(brief.id, "bilal", "speaker", "confirmed")
+    assert {sc.claim.id for sc in store.list_claims()} == {c_fri.id, c_tea.id, brief.id}
+
+    # The same conversation is ingested again: a line was added on top and one sentence was rewritten.
+    second = "Edited on Monday. I love simple pages. I changed my mind about that day. Tea is good."
+    store.add_source(Source(id="chat-1", kind="chat", text=second))
+
+    # Words that are still there keep their quote id and move to where they now sit.
+    tea_after = store.get_quote(q_tea.id)
+    assert tea_after.text == "Tea is good."
+    assert tea_after.start_char != q_tea.start_char
+    assert second[tea_after.start_char : tea_after.end_char] == tea_after.text
+    assert not store.resolve_claim(c_tea.id).stale
+
+    # Words that are gone: the record of what was confirmed stays, but the claim no longer stands.
+    fri_after = store.resolve_claim(c_fri.id)
+    assert fri_after.stale and fri_after.state == "confirmed"
+    assert fri_after.resolved_quotes[0].text == "I want to book Fridays."
+    assert store.resolve_claim(brief.id).stale
+    assert {sc.claim.id for sc in store.list_claims()} == {c_tea.id}
+    assert {sc.claim.id for sc in store.stale_claims()} == {c_fri.id, brief.id}
+    with pytest.raises(ValueError, match="stale"):
+        store.set_use(c_fri.id, "project", "bilal")
+
+    # Saving identical text again changes nothing; the words coming back re-anchors the quote.
+    store.add_source(Source(id="chat-1", kind="chat", text=second))
+    assert store.resolve_claim(c_fri.id).stale
+    store.add_source(Source(id="chat-1", kind="chat", text="Restored. " + first))
+    assert {sc.claim.id for sc in store.list_claims()} == {c_fri.id, c_tea.id, brief.id}
+    assert store.get_quote(q_fri.id).start_char == q_fri.start_char + len("Restored. ")
+    store.close()
+
+
+def test_similarity_fallback_matches_rapidfuzz_and_shared_cases(monkeypatch: pytest.MonkeyPatch) -> None:
+    import sourced_core.check as check_mod
+
+    pairs = [("", ""), ("abc", ""), ("we can go", "we can go"), ("this is a business meeting", "this is a a business meeting"),
+             ("وعليهم عون فإن", "وعليهم عون، فإن"), ("kitten sitting", "sitting kitten")]
+    with_rapidfuzz = [check_mod._similarity(a, b) for a, b in pairs]
+    monkeypatch.setattr(check_mod, "_rf_fuzz", None)
+    assert [check_mod._similarity(a, b) for a, b in pairs] == with_rapidfuzz
+    assert check_mod._similarity("abcd", "abxd") == 0.75
+    test_shared_quote_check_cases_fixture()  # the shared cases hold without rapidfuzz too

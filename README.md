@@ -85,6 +85,35 @@ No cloud server or Chrome extension needed—point any MCP client at a local SQL
 
 Exposes `read_frame`, `list_claims`, `propose_claim`, and `record_review` over stdio.
 
+## Keep One Record Always On (`sourced-core serve`)
+
+`sourced-core mcp` runs only while a client launches it. `sourced-core serve` keeps one record reachable all the time on your own device, with the standard library only.
+
+```bash
+sourced-core serve                      # ~/.sourced/record.db on http://127.0.0.1:7687
+sourced-core key add claude             # one key per app, printed once; --relay lets an app pass on your answers
+sourced-core open                       # opens the review page, signed in
+sourced-core key revoke claude
+```
+
+Three doors:
+
+| Door | Address | For |
+|---|---|---|
+| In | `POST /mcp` (MCP over HTTP) and `POST /v1/<tool>` (plain JSON) | Apps and agents, with `Authorization: Bearer <key>` |
+| Back | `/review` and `/claim/<claim_id>` | The person: confirm, correct, or reject |
+| Card | `/.well-known/sourced.json` | Any app discovering what the server can do |
+
+What the server enforces:
+
+- **Only the person reviews.** `record_review` from an app is refused unless the person added that app with `--relay`; a relayed review records `person via <app>`.
+- **Apps see only their own unreviewed guesses** (tagged `app:<name>`); everyone sees what stands.
+- **Every call leaves a receipt** in the record (`receipts` table, shown at `/receipts`).
+- **A reviewed claim is frozen.** `Store.add_claim` raises if a reviewed claim is saved again with different content.
+- **The door is narrow.** It binds to `127.0.0.1`, refuses unknown `Host` names (`--allow-host` adds one, such as a Tailscale name), and the review page refuses posts from other sites.
+
+`~/.sourced/` holds `record.db`, the page key (`token`), app key hashes (`apps.json`), this device's name (`device`, stamped on reviews), and `local.json` with the address while the server runs.
+
 ## Try a draft system prompt
 
 With the Sourced API running locally and its model provider configured, run the same walkthrough as Studio. Each reply is generated in a fresh conversation using your draft and one sample message. Your intent enters the second pass.
@@ -113,12 +142,16 @@ explanation = step(frame, [], moves, person_redirect_move="answer")
 
 `allowed_redirects` holds the move names a person can choose instead of the default. An empty list permits none. With an explicit list, `step()` raises `ValueError` for a disallowed or unavailable redirect so the app can explain the options. Legacy frames that omit the field accept available moves and fall back to the saved aim or default when the host lacks the requested move.
 
-The walkthrough command and redirect enforcement require the **0.3 development version** in this checkout (`0.3.0.dev0`). Version 0.2.0 ignores the YAML field. From this package directory, run `uv pip install -e .` in your project environment to try the exported policy.
+The walkthrough command and redirect enforcement require version **0.3.0**. Version 0.2.0 ignores the YAML field. See [INSTALL.md](INSTALL.md) for the one way to install it.
+
+## Re-importing a source
+
+Saving changed text under an existing source id (`add_source`, or any ingest command run again) is a new revision of that source. Quotes whose exact words are still there keep their id and move to where the words now sit. A quote whose words are gone keeps its record of what was said, but every claim resting on it reads as `stale`: it leaves `list_claims()`, shows up in `stale_claims()`, and cannot leave private scope. Cut a new quote from the new text and review it, or save the earlier text again, to make it stand.
 
 ## Install & Benchmark Judges (`sourced-core try`)
 
 ```bash
-pip install "sourced-core @ git+https://github.com/bilalghalib/sourced-core.git"
+python3 -m pip install -e ~/Projects/scripts/Sourced/packages/sourced-core   # other repos: see INSTALL.md
 sourced-core try --gold examples/eval_traps.jsonl --judges keyword
 ```
 

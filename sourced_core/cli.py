@@ -10,7 +10,8 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from .check import _hydrate_char_timings
-from .models import Claim, Source, WordTiming
+from .ingest import ingest_chat_path, ingest_whatsapp_file
+from .models import Claim, ENCOUNTER_ACTS, ENCOUNTER_THING_KINDS, Encounter, Source, WordTiming
 from .store import Store
 
 
@@ -147,7 +148,8 @@ def cmd_show(args: argparse.Namespace) -> int:
         link = f"{src.origin}{sep}t={int(round(q.start_sec))}s" if (src and src.origin and q and q.start_sec is not None) else ""
         spk = store.speaker_for_quote(q.id) if q else None
         out.append({
-            "claim_id": sc.claim.id, "label": sc.standing_label, "state": sc.state, "wording": sc.standing_wording,
+            "claim_id": sc.claim.id, "label": sc.standing_label, "original_label": sc.claim.label,
+            "state": sc.state, "wording": sc.standing_wording,
             "stale": sc.stale, "quote_id": q.id if q else None, "quote_text": q.text if q else None,
             "start_sec": q.start_sec if q else None, "end_sec": q.end_sec if q else None, "audio_link": link,
             "speaker": spk.standing_wording if spk else None, "speaker_state": spk.state if spk else None,
@@ -234,6 +236,90 @@ def cmd_check_prompt(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_ingest_chats(args: argparse.Namespace) -> int:
+    store = Store(args.db)
+    summary = ingest_chat_path(store, args.path, limit=args.limit)
+    summary["db"] = str(store.path)
+    print(json.dumps(summary, ensure_ascii=False, indent=2))
+    store.close()
+    return 0
+
+
+def cmd_ingest_whatsapp(args: argparse.Namespace) -> int:
+    store = Store(args.db)
+    summary = ingest_whatsapp_file(store, args.chat, source_id=args.source_id, origin=args.origin)
+    summary["db"] = str(store.path)
+    print(json.dumps(summary, ensure_ascii=False, indent=2))
+    store.close()
+    return 0
+
+
+def cmd_encounter(args: argparse.Namespace) -> int:
+    store = Store(args.db)
+    se = store.add_encounter(
+        Encounter(
+            who=args.who,
+            app=args.app,
+            thing=args.thing,
+            thing_is=args.thing_is,
+            maker=args.maker,
+            beside=args.beside,
+            axis=args.axis,
+            act=args.act,
+        )
+    )
+    print(json.dumps(se.model_dump(), ensure_ascii=False, indent=2))
+    store.close()
+    return 0
+
+
+def cmd_say_aloud(args: argparse.Namespace) -> int:
+    store = Store(args.db)
+    mirror = store.say_aloud(who=args.who, label_prefix=args.label_prefix)
+    if args.ear:
+        for line in mirror.spoken_lines:
+            print(line)
+    else:
+        print(json.dumps(mirror.model_dump(), ensure_ascii=False, indent=2))
+    store.close()
+    return 0
+
+
+def cmd_key(args: argparse.Namespace) -> int:
+    import pathlib as _pl
+
+    from . import serve
+
+    home = _pl.Path(args.home).expanduser()
+    try:
+        if args.action == "add":
+            key = serve.add_app(home, args.app, relay=args.relay)
+            print(f"Key for {args.app} (shown once, give it to that app only):\n{key}")
+        elif args.action == "revoke":
+            serve.revoke_app(home, args.app)
+            print(f"{args.app} can no longer reach the record.")
+        else:
+            for name, info in serve.load_apps(home).items():
+                state = "revoked" if info.get("revoked_at") else "active"
+                print(f"{name}\t{state}\t{'relay' if info.get('relay') else ''}")
+    except (KeyError, ValueError) as exc:
+        raise SystemExit(str(exc)) from exc
+    return 0
+
+
+def cmd_open(args: argparse.Namespace) -> int:
+    from .serve import review_link
+
+    link = review_link(base_url=args.base_url)
+    if args.print:
+        print(link)
+    else:
+        import webbrowser
+
+        webbrowser.open(link)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="sourced-core", description="Keep exact words, review claims, share one SQLite record.")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -288,6 +374,58 @@ def build_parser() -> argparse.ArgumentParser:
     mcp_p.add_argument("--db", required=True)
     mcp_p.add_argument("--frame", default="")
     mcp_p.set_defaults(func=lambda a: __import__("sourced_core.mcp_stdio", fromlist=["serve_mcp_stdio"]).serve_mcp_stdio(a.db, a.frame))
+
+    sv = sub.add_parser("serve", help="Keep one record always reachable on this device: MCP and JSON in, a review page back, a capability card.")
+    sv.add_argument("--db", default="~/.sourced/record.db")
+    sv.add_argument("--frame", default="")
+    sv.add_argument("--host", default="127.0.0.1")
+    sv.add_argument("--port", type=int, default=7687)
+    sv.add_argument("--who", default="", help="Name recorded on reviews made on the review page.")
+    sv.add_argument("--allow-host", action="append", default=[], help="Extra host name the server answers to, such as a Tailscale name.")
+    sv.set_defaults(func=lambda a: __import__("sourced_core.serve", fromlist=["serve_http"]).serve_http(
+        a.db, host=a.host, port=a.port, frame_path=a.frame, who=a.who, allow_hosts=a.allow_host))
+
+    ky = sub.add_parser("key", help="Give an app its own key to the local record, list keys, or revoke one.")
+    ky.add_argument("action", choices=("add", "list", "revoke"))
+    ky.add_argument("app", nargs="?", default="")
+    ky.add_argument("--relay", action="store_true", help="Let this app pass on reviews the person pressed inside it.")
+    ky.add_argument("--home", default="~/.sourced")
+    ky.set_defaults(func=cmd_key)
+
+    op = sub.add_parser("open", help="Open the review page in the browser, signed in to your record.")
+    op.add_argument("--print", action="store_true", help="Print the sign-in link instead of opening it.")
+    op.add_argument("--base-url", default="", help="Address to open, such as the Tailscale address for a phone.")
+    op.set_defaults(func=cmd_open)
+
+    ic = sub.add_parser("ingest-chats", help="Ingest ChatGPT/Claude exports or chatgpt-exporter directories into sourced.db.")
+    ic.add_argument("--db", required=True)
+    ic.add_argument("--path", required=True)
+    ic.add_argument("--limit", type=int, default=0)
+    ic.set_defaults(func=cmd_ingest_chats)
+
+    iw = sub.add_parser("ingest-whatsapp", help="Ingest a WhatsApp _chat.txt export into sourced.db.")
+    iw.add_argument("--db", required=True)
+    iw.add_argument("--chat", required=True)
+    iw.add_argument("--source-id", default="")
+    iw.add_argument("--origin", default="")
+    iw.set_defaults(func=cmd_ingest_whatsapp)
+
+    enc_p = sub.add_parser("encounter", help="Record an encounter pointer and act (met is not known; source != representation).")
+    for flag in ("--db", "--who", "--app", "--thing"):
+        enc_p.add_argument(flag, required=True)
+    enc_p.add_argument("--thing-is", choices=ENCOUNTER_THING_KINDS, default="source")
+    enc_p.add_argument("--maker", default="")
+    enc_p.add_argument("--beside", default="")
+    enc_p.add_argument("--axis", default="")
+    enc_p.add_argument("--act", choices=ENCOUNTER_ACTS, default="read")
+    enc_p.set_defaults(func=cmd_encounter)
+
+    sa_p = sub.add_parser("say-aloud", help="Output a humble mirror of confirmed claims, candidate questions, encounters, and stale plans.")
+    sa_p.add_argument("--db", required=True)
+    sa_p.add_argument("--who", default="")
+    sa_p.add_argument("--label-prefix", default="")
+    sa_p.add_argument("--ear", action="store_true", help="Print short spoken sentences for listening.")
+    sa_p.set_defaults(func=cmd_say_aloud)
     return p
 
 
