@@ -13,8 +13,11 @@ Boundary rules (deterministic):
 
 from __future__ import annotations
 
+import bisect
 import difflib
 import re
+import sys
+import unicodedata
 from dataclasses import dataclass, field
 from typing import Optional
 
@@ -28,7 +31,21 @@ except ImportError:  # pragma: no cover
 CONTEXT_CHARS = 32
 DEFAULT_NEAR_FLOOR = 0.75
 _ELLIPSIS_RE = re.compile(r"\s*(?:\.\.\.|…)\s*")
-_WORD_RE = re.compile(r"[^\W_]+(?:['’][^\W_]+)*", re.UNICODE)
+
+# Characters that sit on or inside a word without being letters themselves. Python's `\w` leaves them
+# out, which used to split a vowelled Arabic word at every haraka and drop an accent typed as a
+# separate mark from the end of a cut.
+_MARKS = "".join(
+    re.escape(chr(c)) for c in range(sys.maxunicode + 1) if unicodedata.category(chr(c)).startswith("M")
+)
+# Invisible direction and joining marks (WhatsApp exports are full of them), the soft hyphen, and the
+# Arabic tatweel, which only stretches a word on the page.
+_IGNORABLE = "\u00ad\u200b\u200c\u200d\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2060\u2066\u2067\u2068\u2069\ufeff\u0640"
+_INSIDE = rf"(?:[^\W_]|[{_MARKS}{re.escape(_IGNORABLE)}])"
+_WORD_RE = re.compile(rf"[^\W_]{_INSIDE}*(?:['’][^\W_]{_INSIDE}*)*", re.UNICODE)
+_IGNORABLE_RE = re.compile(f"[{re.escape(_IGNORABLE)}]")
+_NOT_WORD_RE = re.compile(rf"(?:(?![{_MARKS}])[\W_])+", re.UNICODE)
+_MAX_OCCURRENCES = 2000
 
 
 @dataclass(frozen=True)
@@ -43,10 +60,46 @@ class CheckResult:
 def _tokenize_with_spans(text: str) -> list[tuple[str, int, int]]:
     out: list[tuple[str, int, int]] = []
     for m in _WORD_RE.finditer(text):
-        norm = re.sub(r"[\W_]+", "", m.group(0).lower(), flags=re.UNICODE)
+        norm = _norm_word(m.group(0))
         if norm:
             out.append((norm, m.start(), m.end()))
     return out
+
+
+def _norm_word(raw: str) -> str:
+    """Fold case and typing differences only. Marks stay: a haraka or an accent can change the word."""
+    folded = unicodedata.normalize("NFC", _IGNORABLE_RE.sub("", raw).lower())
+    return _NOT_WORD_RE.sub("", folded)
+
+
+def _writes_without_spaces(ch: str) -> bool:
+    """Scripts that run words together (Chinese, Japanese, Thai, Lao, Khmer, Burmese): any place is a fair cut."""
+    o = ord(ch)
+    return (
+        0x0E00 <= o <= 0x0EFF or 0x1000 <= o <= 0x109F or 0x1780 <= o <= 0x17FF
+        or 0x3040 <= o <= 0x30FF or 0x3400 <= o <= 0x4DBF or 0x4E00 <= o <= 0x9FFF or 0x20000 <= o <= 0x2FA1F
+    )
+
+
+def _splits_a_word(text: str, pos: int, tokens: list[tuple[str, int, int]], starts: list[int]) -> Optional[tuple[int, int]]:
+    """The word that a cut at `pos` would split, as `(start, end)`, or None when `pos` falls between words."""
+    i = bisect.bisect_right(starts, pos) - 1
+    if i < 0:
+        return None
+    _, t0, t1 = tokens[i]
+    if not (t0 < pos < t1):
+        return None
+    if _writes_without_spaces(text[pos - 1]) or _writes_without_spaces(text[pos]):
+        return None
+    return t0, t1
+
+
+def _whole_word_span(
+    text: str, start: int, end: int, tokens: list[tuple[str, int, int]], starts: list[int]
+) -> tuple[int, int]:
+    """Widen `(start, end)` so it never begins or ends inside a word. Unchanged when it already sits on word edges."""
+    head, tail = _splits_a_word(text, start, tokens, starts), _splits_a_word(text, end, tokens, starts)
+    return (head[0] if head else start, tail[1] if tail else end)
 
 
 def _lcs_len(a: str, b: str) -> int:
@@ -175,15 +228,30 @@ def _check_single_span(
     if not clean:
         return CheckResult(outcome="not_found", proposed=proposed)
 
+    # A verbatim hit only counts as `exact` when it does not start or stop inside a word: "I can" is not
+    # a quote from "I cannot", and "legal" is not a quote from "illegal".
+    starts = [t[1] for t in src_tokens]
+    hits: list[tuple[int, int]] = []
     idx = source.text.find(clean)
-    if idx != -1:
-        q = _build_cut_quote(source, idx, idx + len(clean), "exact", "", timed_spans, msg_spans)
-        return CheckResult(outcome="exact", quotes=[q], similarity=1.0, proposed=proposed)
-
-    m_ws = re.search(r"\s+".join(re.escape(part) for part in clean.split()), source.text)
-    if m_ws:
-        q = _build_cut_quote(source, m_ws.start(), m_ws.end(), "exact", "", timed_spans, msg_spans)
-        return CheckResult(outcome="exact", quotes=[q], similarity=1.0, proposed=proposed)
+    while idx != -1 and len(hits) < _MAX_OCCURRENCES:
+        hits.append((idx, idx + len(clean)))
+        idx = source.text.find(clean, idx + 1)
+    if not hits:
+        ws_re = re.compile(r"\s+".join(re.escape(part) for part in clean.split()))
+        for m_ws in ws_re.finditer(source.text):
+            hits.append((m_ws.start(), m_ws.end()))
+            if len(hits) >= _MAX_OCCURRENCES:
+                break
+    for h0, h1 in hits:
+        if _whole_word_span(source.text, h0, h1, src_tokens, starts) == (h0, h1):
+            q = _build_cut_quote(source, h0, h1, "exact", "", timed_spans, msg_spans)
+            return CheckResult(outcome="exact", quotes=[q], similarity=1.0, proposed=proposed)
+    if hits:
+        w0, w1 = _whole_word_span(source.text, hits[0][0], hits[0][1], src_tokens, starts)
+        actual = source.text[w0:w1]
+        diff_str = _word_diff(clean, actual)
+        q = _build_cut_quote(source, w0, w1, "near", diff_str, timed_spans, msg_spans)
+        return CheckResult(outcome="near", quotes=[q], similarity=round(_similarity(clean, actual), 4), diff=diff_str, proposed=proposed)
 
     p_toks = [t for t, _, _ in _tokenize_with_spans(clean)]
     if not p_toks or not src_tokens:
@@ -275,16 +343,24 @@ def reanchor_quote(quote: Quote, updated_source: Source, *, near_floor: float = 
     """Re-find `quote` in an edited source revision using exact text + 32-char before/after context."""
     txt = updated_source.text
     timed_spans, msg_spans = _hydrate_char_timings(updated_source), _hydrate_messages(updated_source)
+    tokens = _tokenize_with_spans(txt)
+    starts = [t[1] for t in tokens]
     matches: list[tuple[float, int]] = []
+    found_any = False
     pos = txt.find(quote.text)
     while pos != -1:
+        found_any = True
         end = pos + len(quote.text)
-        b_s = _similarity(quote.before, txt[max(0, pos - CONTEXT_CHARS) : pos]) if quote.before else 1.0
-        a_s = _similarity(quote.after, txt[end : end + CONTEXT_CHARS]) if quote.after else 1.0
-        matches.append((0.5 * (b_s + a_s), pos))
+        # "no" has not survived in a source that now says "know".
+        if _whole_word_span(txt, pos, end, tokens, starts) == (pos, end):
+            b_s = _similarity(quote.before, txt[max(0, pos - CONTEXT_CHARS) : pos]) if quote.before else 1.0
+            a_s = _similarity(quote.after, txt[end : end + CONTEXT_CHARS]) if quote.after else 1.0
+            matches.append((0.5 * (b_s + a_s), pos))
         pos = txt.find(quote.text, pos + 1)
     if matches:
         best_pos = max(matches, key=lambda x: x[0])[1]
-        return _build_cut_quote(updated_source, best_pos, best_pos + len(quote.text), "exact", "", timed_spans, msg_spans)
+        return _build_cut_quote(updated_source, best_pos, best_pos + len(quote.text), quote.match_kind, quote.diff, timed_spans, msg_spans)
+    if found_any:
+        return None
     res = check_quote(updated_source, quote.text, near_floor=near_floor)
     return res.quotes[0] if res.quotes else None

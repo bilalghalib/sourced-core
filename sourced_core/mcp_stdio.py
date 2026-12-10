@@ -68,7 +68,7 @@ MCP_TOOLS = [
         "description": "Record that a person met a source or a re-presentation in an app (met is not known; source != representation).",
         "inputSchema": {
             "type": "object",
-            "required": ["who", "app", "thing"],
+            "required": ["who", "thing"],
             "properties": {
                 "who": {"type": "string"},
                 "app": {"type": "string"},
@@ -126,6 +126,8 @@ def handle_mcp_request(
         return _ok({"tools": MCP_TOOLS})
     if method == "tools/call":
         params = msg.get("params") or {}
+        if not isinstance(params, dict) or not isinstance(params.get("arguments") or {}, dict):
+            return _err(-32602, "'params' and 'arguments' must be JSON objects.")
         name = params.get("name")
         args = params.get("arguments") or {}
         try:
@@ -144,6 +146,7 @@ def handle_mcp_request(
                             "claim_id": sc.claim.id,
                             "label": sc.standing_label,
                             "wording": sc.standing_wording,
+                            "polarity": sc.claim.polarity,
                             "state": sc.state,
                             "stale": sc.stale,
                             "quotes": [q.text for q in sc.resolved_quotes],
@@ -154,7 +157,9 @@ def handle_mcp_request(
                 }
             elif name == "propose_claim":
                 src = Source(id=str(args["source_id"]), kind="chat", text=str(args["source_text"]))
-                store.add_source(src)
+                known = store.get_source(src.id)
+                if known is None or known.sha256 != src.sha256:
+                    store.add_source(src)  # the same words sent again leave the saved source as it is
                 res = store.cut_quote(src.id, str(args["quote"]))
                 if not res.quotes:
                     return _err(-32602, f"Quote not found in source_text (outcome={res.outcome})")
@@ -184,7 +189,7 @@ def handle_mcp_request(
                 se = store.add_encounter(
                     Encounter(
                         who=str(args["who"]),
-                        app=str(args["app"]),
+                        app=app or str(args["app"]),  # a server that knows the caller names it; an app cannot sign as another
                         thing=str(args["thing"]),
                         thing_is="representation" if args.get("thing_is") == "representation" else "source",
                         maker=str(args.get("maker") or ""),
@@ -204,6 +209,15 @@ def handle_mcp_request(
                     hidden = [q for q in data["questions"] if (c := store.get_claim(q["claim_id"])) is None or c.judge != tag]
                     gone = {q["question"] for q in hidden}
                     data["questions"] = [q for q in data["questions"] if q not in hidden]
+                    # A stale claim is shown only if it was reviewed or is this app's own guess.
+                    kept_stale = []
+                    for item in data["stale"]:
+                        sc = store.resolve_claim(item["claim_id"])
+                        if sc.state in ("guessed", "assumed") and sc.claim.judge != tag:
+                            gone.add(f"Retired stale plan under {item['label']}: {item['statement']}.")
+                        else:
+                            kept_stale.append(item)
+                    data["stale"] = kept_stale
                     data["spoken_lines"] = [line for line in data["spoken_lines"] if line not in gone]
             else:
                 return _err(-32601, f"Unknown tool: {name!r}")
@@ -222,7 +236,14 @@ def serve_mcp_stdio(db_path: str | pathlib.Path, frame_path: str = "", inp: Text
             line = line.strip()
             if not line:
                 continue
-            resp = handle_mcp_request(store, frame, json.loads(line))
+            try:
+                msg = json.loads(line)
+                if not isinstance(msg, dict):
+                    raise ValueError("not an object")
+            except ValueError:  # one bad line must not end the server for every tool that shares it
+                resp = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error: send one JSON object per line."}}
+            else:
+                resp = handle_mcp_request(store, frame, msg)
             if resp is not None:
                 out.write(json.dumps(resp, ensure_ascii=False) + "\n")
                 out.flush()

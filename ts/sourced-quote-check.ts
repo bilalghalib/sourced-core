@@ -41,7 +41,14 @@ export interface QuoteCheckResult {
 const CONTEXT_CHARS = 32;
 const DEFAULT_NEAR_FLOOR = 0.75;
 const ELLIPSIS_RE = /\s*(?:\.\.\.|…)\s*/;
-const WORD_RE = /[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu;
+// Marks that sit on a letter (Arabic harakat, accents typed separately) and invisible direction or joining
+// marks stay inside the word, so a cut never drops them and a word is never split at them.
+const IGNORABLE = "\u00ad\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff\u0640";
+const INSIDE = `[\\p{L}\\p{N}\\p{M}${IGNORABLE}]`;
+const WORD_RE = new RegExp(`[\\p{L}\\p{N}]${INSIDE}*(?:['’][\\p{L}\\p{N}]${INSIDE}*)*`, "gu");
+const IGNORABLE_RE = new RegExp(`[${IGNORABLE}]`, "gu");
+const NO_SPACE_SCRIPT_RE = /[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\u{20000}-\u{2fa1f}]/u;
+const MAX_OCCURRENCES = 2000;
 
 interface TokenSpan {
   norm: string;
@@ -60,12 +67,24 @@ function tokenizeWithSpans(text: string): TokenSpan[] {
   const out: TokenSpan[] = [];
   for (const m of text.matchAll(WORD_RE)) {
     const raw = m[0];
-    const norm = raw.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+    const norm = raw.replace(IGNORABLE_RE, "").toLowerCase().normalize("NFC").replace(/[^\p{L}\p{N}\p{M}]+/gu, "");
     if (norm && m.index !== undefined) {
       out.push({ norm, start: m.index, end: m.index + raw.length });
     }
   }
   return out;
+}
+
+/** Widen a span so it never starts or stops inside a word ("I can" is not a quote from "I cannot"). */
+function wholeWordSpan(text: string, start: number, end: number, tokens: TokenSpan[]): [number, number] {
+  let s = start;
+  let e = end;
+  for (const t of tokens) {
+    if (t.start >= end) break;
+    if (t.start < start && start < t.end && !NO_SPACE_SCRIPT_RE.test(text.slice(start - 1, start + 2))) s = t.start;
+    if (t.start < end && end < t.end && !NO_SPACE_SCRIPT_RE.test(text.slice(end - 1, end + 2))) e = t.end;
+  }
+  return [s, e];
 }
 
 function similarity(a: string, b: string): number {
@@ -148,13 +167,31 @@ function checkSingleSpan(
   const clean = proposed.trim();
   if (!clean) return { outcome: "not_found", quotes: [], similarity: 0, diff: "", proposed };
 
-  const idx = sourceText.indexOf(clean);
-  if (idx !== -1) {
+  const hits: number[] = [];
+  for (let idx = sourceText.indexOf(clean); idx !== -1 && hits.length < MAX_OCCURRENCES; idx = sourceText.indexOf(clean, idx + 1)) {
+    hits.push(idx);
+  }
+  for (const idx of hits) {
+    const [w0, w1] = wholeWordSpan(sourceText, idx, idx + clean.length, srcTokens);
+    if (w0 === idx && w1 === idx + clean.length) {
+      return {
+        outcome: "exact",
+        quotes: [buildCutQuote(sourceText, idx, idx + clean.length, "exact", "", timedSpans)],
+        similarity: 1.0,
+        diff: "",
+        proposed,
+      };
+    }
+  }
+  if (hits.length) {
+    const [w0, w1] = wholeWordSpan(sourceText, hits[0], hits[0] + clean.length, srcTokens);
+    const actual = sourceText.slice(w0, w1);
+    const diffStr = `proposed="${clean}" | source="${actual}"`;
     return {
-      outcome: "exact",
-      quotes: [buildCutQuote(sourceText, idx, idx + clean.length, "exact", "", timedSpans)],
-      similarity: 1.0,
-      diff: "",
+      outcome: "near",
+      quotes: [buildCutQuote(sourceText, w0, w1, "near", diffStr, timedSpans)],
+      similarity: Math.round(similarity(clean, actual) * 10000) / 10000,
+      diff: diffStr,
       proposed,
     };
   }

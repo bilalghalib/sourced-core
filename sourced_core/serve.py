@@ -28,7 +28,7 @@ import sqlite3
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Optional
-from urllib.parse import parse_qs, quote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from .mcp_stdio import MCP_TOOLS, handle_mcp_request
 from .models import utc_now_iso
@@ -180,13 +180,14 @@ def capability_card(base_url: str) -> dict[str, Any]:
 def _claim_card(sc: Any, *, actions: bool) -> str:
     e = html.escape
     quotes = "".join(f"<blockquote>{e(q.text)}</blockquote>" for q in sc.resolved_quotes)
-    wording = sc.standing_wording or sc.standing_label
+    denies = sc.claim.polarity == "denies"
+    wording = sc.standing_wording or (f"not {sc.standing_label}" if denies else sc.standing_label)
     out = [
         f'<div class="card" id="{e(sc.claim.id)}">',
         f'<div class="label">{e(sc.standing_label)}</div>',
         f'<div><a href="/claim/{quote(sc.claim.id)}">{e(wording)}</a></div>',
         quotes,
-        f'<div class="state">{e(sc.state)}{" · stale" if sc.stale else ""}'
+        f'<div class="state">{e(sc.state)}{" · denies " + e(sc.standing_label) if denies else ""}{" · stale" if sc.stale else ""}'
         f'{" · guessed by " + e(sc.claim.judge.removeprefix("app:")) if sc.claim.judge else ""}</div>',
     ]
     if actions:
@@ -259,6 +260,8 @@ def make_handler(*, db_path: pathlib.Path, home: pathlib.Path, frame: Optional[F
 
         def _body(self) -> bytes:
             length = int(self.headers.get("Content-Length") or 0)
+            if length < 0:
+                raise ValueError("Content-Length cannot be negative.")
             if length > MAX_BODY:
                 raise ValueError("Request body is too large.")
             return self.rfile.read(length) if length else b""
@@ -275,9 +278,10 @@ def make_handler(*, db_path: pathlib.Path, home: pathlib.Path, frame: Optional[F
             finally:
                 store.close()
             if msg.get("method") == "tools/call" and resp is not None:
-                tool = str((msg.get("params") or {}).get("name") or "")
+                params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
+                tool = str(params.get("name") or "")
                 if "error" in resp:
-                    asked = (msg.get("params") or {}).get("arguments") or {}
+                    asked = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}
                     write_receipt(db_path, app, tool, [str(asked["claim_id"])] if asked.get("claim_id") else [],
                                   False, str(resp["error"].get("message", "")))
                 else:
@@ -311,7 +315,7 @@ def make_handler(*, db_path: pathlib.Path, home: pathlib.Path, frame: Optional[F
                                       "<p>On the computer that holds the record, run <code>sourced-core open</code>. "
                                       "It opens this page with your key.</p>")
                 if path.startswith("/claim/"):
-                    return self._claim_page(path[len("/claim/"):])
+                    return self._claim_page(unquote(path[len("/claim/"):]))
                 if path == "/receipts":
                     return self._receipts_page()
                 return self._review_page(parse_qs(url.query))
@@ -333,6 +337,11 @@ def make_handler(*, db_path: pathlib.Path, home: pathlib.Path, frame: Optional[F
                     return self._json(403, {"error": "Reviews come only from the signed-in review page."})
                 form = {k: v[0] for k, v in parse_qs(raw.decode("utf-8"), keep_blank_values=True).items()}
                 claim_id, decision = form.get("claim_id", ""), form.get("decision", "")
+                typed = (form.get("corrected_value") or "").strip()
+                if typed and decision == "confirmed":
+                    # Pressing Enter in the correction box sends the first button, "Yes, that is right".
+                    # Words the person typed are a correction, not a yes to the guess above them.
+                    decision = "corrected"
                 store = Store(db_path, device=device)
                 try:
                     store.review(claim_id, who=who, role="person", decision=decision,
