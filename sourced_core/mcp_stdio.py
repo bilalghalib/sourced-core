@@ -68,7 +68,7 @@ MCP_TOOLS = [
         "description": "Record that a person met a source or a re-presentation in an app (met is not known; source != representation).",
         "inputSchema": {
             "type": "object",
-            "required": ["who", "app", "thing"],
+            "required": ["who", "thing"],
             "properties": {
                 "who": {"type": "string"},
                 "app": {"type": "string"},
@@ -97,12 +97,15 @@ MCP_TOOLS = [
 
 def handle_mcp_request(
     store: Store, frame: Optional[Frame], msg: dict[str, Any], *, app: str = "", may_review: bool = True,
+    may_read_encounters: bool = True,
 ) -> Optional[dict[str, Any]]:
     """Answer one MCP message.
 
     `app` names the calling app when a server knows it: its guesses are tagged `app:<name>`, and it sees
     only its own unreviewed guesses. `may_review=False` refuses `record_review`: the person answers on
-    their own review surface, not through an app.
+    their own review surface, not through an app. A source saved by one app cannot have its text replaced
+    by another. `may_read_encounters=False` shows an app only the encounters it recorded itself: what a
+    person met elsewhere is shared only with apps the person approved.
     """
     tag = f"app:{app}" if app else ""
     method = msg.get("method", "")
@@ -126,6 +129,8 @@ def handle_mcp_request(
         return _ok({"tools": MCP_TOOLS})
     if method == "tools/call":
         params = msg.get("params") or {}
+        if not isinstance(params, dict) or not isinstance(params.get("arguments") or {}, dict):
+            return _err(-32602, "'params' and 'arguments' must be JSON objects.")
         name = params.get("name")
         args = params.get("arguments") or {}
         try:
@@ -144,6 +149,7 @@ def handle_mcp_request(
                             "claim_id": sc.claim.id,
                             "label": sc.standing_label,
                             "wording": sc.standing_wording,
+                            "polarity": sc.claim.polarity,
                             "state": sc.state,
                             "stale": sc.stale,
                             "quotes": [q.text for q in sc.resolved_quotes],
@@ -154,7 +160,12 @@ def handle_mcp_request(
                 }
             elif name == "propose_claim":
                 src = Source(id=str(args["source_id"]), kind="chat", text=str(args["source_text"]))
-                store.add_source(src)
+                known = store.get_source(src.id)
+                if known is not None and known.sha256 != src.sha256 and tag and store.source_saved_by(src.id) != app:
+                    return _err(-32001, f"Source {src.id!r} was saved by someone else and its text is different. "
+                                        "Send the same text, or save yours under a source_id of your own.")
+                if known is None or known.sha256 != src.sha256:
+                    store.add_source(src, saved_by=app)  # the same words sent again leave the saved source as it is
                 res = store.cut_quote(src.id, str(args["quote"]))
                 if not res.quotes:
                     return _err(-32602, f"Quote not found in source_text (outcome={res.outcome})")
@@ -184,7 +195,7 @@ def handle_mcp_request(
                 se = store.add_encounter(
                     Encounter(
                         who=str(args["who"]),
-                        app=str(args["app"]),
+                        app=app or str(args["app"]),  # a server that knows the caller names it; an app cannot sign as another
                         thing=str(args["thing"]),
                         thing_is="representation" if args.get("thing_is") == "representation" else "source",
                         maker=str(args.get("maker") or ""),
@@ -198,12 +209,22 @@ def handle_mcp_request(
                 mirror = store.say_aloud(
                     who=str(args.get("who") or ""),
                     label_prefix=str(args.get("label_prefix") or ""),
+                    encounters_from_app="" if may_read_encounters else app,
                 )
                 data = mirror.model_dump()
                 if tag:
                     hidden = [q for q in data["questions"] if (c := store.get_claim(q["claim_id"])) is None or c.judge != tag]
                     gone = {q["question"] for q in hidden}
                     data["questions"] = [q for q in data["questions"] if q not in hidden]
+                    # A stale claim is shown only if it was reviewed or is this app's own guess.
+                    kept_stale = []
+                    for item in data["stale"]:
+                        sc = store.resolve_claim(item["claim_id"])
+                        if sc.state in ("guessed", "assumed") and sc.claim.judge != tag:
+                            gone.add(f"Retired stale plan under {item['label']}: {item['statement']}.")
+                        else:
+                            kept_stale.append(item)
+                    data["stale"] = kept_stale
                     data["spoken_lines"] = [line for line in data["spoken_lines"] if line not in gone]
             else:
                 return _err(-32601, f"Unknown tool: {name!r}")
@@ -222,7 +243,14 @@ def serve_mcp_stdio(db_path: str | pathlib.Path, frame_path: str = "", inp: Text
             line = line.strip()
             if not line:
                 continue
-            resp = handle_mcp_request(store, frame, json.loads(line))
+            try:
+                msg = json.loads(line)
+                if not isinstance(msg, dict):
+                    raise ValueError("not an object")
+            except ValueError:  # one bad line must not end the server for every tool that shares it
+                resp = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error: send one JSON object per line."}}
+            else:
+                resp = handle_mcp_request(store, frame, msg)
             if resp is not None:
                 out.write(json.dumps(resp, ensure_ascii=False) + "\n")
                 out.flush()

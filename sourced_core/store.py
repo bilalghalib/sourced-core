@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import csv
 import json
 import pathlib
@@ -73,6 +74,23 @@ CREATE INDEX IF NOT EXISTS idx_uses_claim ON uses(claim, seq);
 CREATE INDEX IF NOT EXISTS idx_encounters_who_thing ON encounters(who, thing, thing_is, seq);
 """
 
+# The two rules the record rests on, held by the file itself and not only by this library's methods:
+# a review is never edited or removed, and a claim someone has reviewed is never rewritten. They stop
+# accidents and honest bugs in any tool that opens the file. They are not a lock: whoever can open the
+# file can still drop them.
+RULES_SQL = """
+CREATE TRIGGER IF NOT EXISTS reviews_are_add_only_update BEFORE UPDATE ON reviews
+BEGIN SELECT RAISE(ABORT, 'Reviews are add-only: record a new review instead of editing one.'); END;
+CREATE TRIGGER IF NOT EXISTS reviews_are_add_only_delete BEFORE DELETE ON reviews
+BEGIN SELECT RAISE(ABORT, 'Reviews are add-only: a review cannot be removed.'); END;
+CREATE TRIGGER IF NOT EXISTS reviewed_claim_is_frozen_update BEFORE UPDATE ON claims
+WHEN EXISTS (SELECT 1 FROM reviews WHERE claim = OLD.id)
+BEGIN SELECT RAISE(ABORT, 'A reviewed claim cannot be rewritten.'); END;
+CREATE TRIGGER IF NOT EXISTS reviewed_claim_is_frozen_delete BEFORE DELETE ON claims
+WHEN EXISTS (SELECT 1 FROM reviews WHERE claim = OLD.id)
+BEGIN SELECT RAISE(ABORT, 'A reviewed claim cannot be removed.'); END;
+"""
+
 REVIEW_SHEET_FIELDS = [
     "claim_id", "state", "match_kind", "label", "polarity", "wording", "confidence",
     "source_id", "start_sec", "end_sec", "quote_text", "diff", "speaker_standing", "decision", "corrected_value",
@@ -84,9 +102,10 @@ class Store:
 
     def __init__(self, path: str | pathlib.Path, *, device: str = "") -> None:
         self.path = pathlib.Path(path)
+        self._in_write = False
         self.device = device  # stamped on reviews so records from two devices can be merged later
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.conn = sqlite3.connect(str(self.path))
+        self.conn = sqlite3.connect(str(self.path), timeout=15.0)
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA foreign_keys = ON;")
         self.conn.executescript(SCHEMA_SQL)
@@ -96,35 +115,79 @@ class Store:
             self.conn.execute("ALTER TABLE claims ADD COLUMN unanticipated INTEGER NOT NULL DEFAULT 0")
         if "device" not in {r[1] for r in self.conn.execute("PRAGMA table_info(reviews)").fetchall()}:
             self.conn.execute("ALTER TABLE reviews ADD COLUMN device TEXT NOT NULL DEFAULT ''")
+        if "saved_by" not in {r[1] for r in self.conn.execute("PRAGMA table_info(sources)").fetchall()}:
+            # Which app saved a source through the server ('' when a trusted local tool did).
+            self.conn.execute("ALTER TABLE sources ADD COLUMN saved_by TEXT NOT NULL DEFAULT ''")
+        if "after_review_seq" not in {r[1] for r in self.conn.execute("PRAGMA table_info(uses)").fetchall()}:
+            self.conn.execute("ALTER TABLE uses ADD COLUMN after_review_seq INTEGER")
+        if "after_review_seq" not in cols:
+            # The store's own clock: how many reviews the record held when this claim was saved. A claim's
+            # `made_at` comes from whoever wrote it, so it cannot decide what the claim was built on.
+            self.conn.execute("ALTER TABLE claims ADD COLUMN after_review_seq INTEGER")
+        self.conn.executescript(RULES_SQL)
         self.conn.commit()
+
+    @contextlib.contextmanager
+    def _writing(self):
+        """Hold the write lock from the first check to the last write, so nothing lands in between."""
+        if self._in_write:
+            yield
+            return
+        self.conn.execute("BEGIN IMMEDIATE")
+        self._in_write = True
+        try:
+            yield
+        except BaseException:
+            self.conn.rollback()
+            raise
+        else:
+            self.conn.commit()
+        finally:
+            self._in_write = False
 
     def close(self) -> None:
         self.conn.close()
 
-    def add_source(self, source: Source) -> Source:
+    def source_saved_by(self, source_id: str) -> Optional[str]:
+        """The app that first saved this source through the server, '' for a trusted local tool, None if unknown."""
+        r = self.conn.execute("SELECT saved_by FROM sources WHERE id = ?", (source_id,)).fetchone()
+        return None if r is None else r["saved_by"]
+
+    def add_source(self, source: Source, *, saved_by: str = "") -> Source:
         """Save a source. Saving changed text under an existing id is a new revision of that source.
 
         Quotes already cut from it are re-anchored when their exact words are still there. A quote whose
         words are gone keeps its record of what was said, and every claim resting on it reads as stale.
         """
-        old = self.conn.execute("SELECT sha256 FROM sources WHERE id = ?", (source.id,)).fetchone()
-        if old is not None and old["sha256"] != source.sha256:
-            for r in self.conn.execute("SELECT id FROM quotes WHERE source = ?", (source.id,)).fetchall():
-                q = self.get_quote(r["id"])
-                moved = reanchor_quote(q, source) if q.text in source.text else None
-                if moved is not None:
-                    self.conn.execute(
-                        "UPDATE quotes SET start_char = ?, end_char = ?, before_text = ?, after_text = ?, "
-                        "start_sec = ?, end_sec = ?, message_id = ? WHERE id = ?",
-                        (moved.start_char, moved.end_char, moved.before, moved.after,
-                         moved.start_sec, moved.end_sec, moved.message_id, q.id),
-                    )
-        self.conn.execute(
-            "INSERT OR REPLACE INTO sources (id, sha256, kind, text, origin, timings_json, messages_json) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (source.id, source.sha256, source.kind, source.text, source.origin,
-             json.dumps([t.model_dump() for t in source.timings]), json.dumps([m.model_dump() for m in source.messages])),
-        )
-        self.conn.commit()
+        with self._writing():
+            old = self.conn.execute("SELECT sha256 FROM sources WHERE id = ?", (source.id,)).fetchone()
+            if old is not None and old["sha256"] == source.sha256:
+                # The same words saved again. Keep what is already known about them (who said which part,
+                # when each word was spoken, where it came from) unless this save brings its own.
+                kept = self.get_source(source.id)
+                source = source.model_copy(update={
+                    "timings": source.timings or kept.timings,
+                    "messages": source.messages or kept.messages,
+                    "origin": source.origin or kept.origin,
+                })
+            if old is not None and old["sha256"] != source.sha256:
+                for r in self.conn.execute("SELECT id FROM quotes WHERE source = ?", (source.id,)).fetchall():
+                    q = self.get_quote(r["id"])
+                    moved = reanchor_quote(q, source) if q.text in source.text else None
+                    if moved is not None:
+                        self.conn.execute(
+                            "UPDATE quotes SET start_char = ?, end_char = ?, before_text = ?, after_text = ?, "
+                            "start_sec = ?, end_sec = ?, message_id = ? WHERE id = ?",
+                            (moved.start_char, moved.end_char, moved.before, moved.after,
+                             moved.start_sec, moved.end_sec, moved.message_id, q.id),
+                        )
+            self.conn.execute(
+                "INSERT OR REPLACE INTO sources (id, sha256, kind, text, origin, timings_json, messages_json, saved_by) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT saved_by FROM sources WHERE id = ?), ?))",
+                (source.id, source.sha256, source.kind, source.text, source.origin,
+                 json.dumps([t.model_dump() for t in source.timings]), json.dumps([m.model_dump() for m in source.messages]),
+                 source.id, saved_by),
+            )
         return source
 
     def get_source(self, source_id: str) -> Optional[Source]:
@@ -178,32 +241,61 @@ class Store:
             "SELECT substr(text, ?, ?) = ? FROM sources WHERE id = ?",
             (quote.start_char + 1, quote.end_char - quote.start_char, quote.text, quote.source),
         ).fetchone()
-        return bool(r and r[0])
+        if r and r[0]:
+            return True
+        if r is None:
+            return False
+        # SQLite's substr stops at a NUL character, so check the slow way before calling a quote lost.
+        row = self.conn.execute("SELECT text FROM sources WHERE id = ? AND instr(CAST(text AS BLOB), x'00') > 0", (quote.source,)).fetchone()
+        return bool(row) and row["text"][quote.start_char : quote.end_char] == quote.text
+
+    def _rests_on(self, start_ids: list[str], target: str) -> bool:
+        """True when any claim in `start_ids` cites `target`, directly or through other claims."""
+        seen: set[str] = set()
+        todo = list(start_ids)
+        while todo:
+            cid = todo.pop()
+            if cid == target:
+                return True
+            if cid in seen:
+                continue
+            seen.add(cid)
+            row = self.conn.execute("SELECT cites_json FROM claims WHERE id = ?", (cid,)).fetchone()
+            if row is not None:
+                todo.extend(json.loads(row["cites_json"] or "[]"))
+        return False
 
     def add_claim(self, claim: Claim) -> Claim:
-        for qid in claim.quotes:
-            if self.get_quote(qid) is None:
-                raise KeyError(f"Claim references unknown quote {qid!r}")
-        for cid in claim.cites:
-            if self.get_claim(cid) is None:
-                raise KeyError(f"Summary claim cites unknown claim {cid!r}")
-        existing = self.get_claim(claim.id)
-        if existing is not None and self.list_reviews(claim.id):
-            # A reviewed claim is frozen: the person's answer was about these exact words.
-            if existing.model_dump(exclude={"made_at"}) == claim.model_dump(exclude={"made_at"}):
-                return existing
-            raise ValueError(
-                f"Claim {claim.id!r} has been reviewed and cannot be rewritten. "
-                "Record a correction, or add a new claim under a new id."
+        with self._writing():
+            for qid in claim.quotes:
+                if self.get_quote(qid) is None:
+                    raise KeyError(f"Claim references unknown quote {qid!r}")
+            for cid in claim.cites:
+                if self.get_claim(cid) is None:
+                    raise KeyError(f"Summary claim cites unknown claim {cid!r}")
+            if self._rests_on(claim.cites, claim.id):
+                raise ValueError(f"Claim {claim.id!r} cannot cite itself, directly or through the claims it cites.")
+            existing = self.get_claim(claim.id)
+            if existing is not None and self.list_reviews(claim.id):
+                # A reviewed claim is frozen: the person's answer was about these exact words.
+                if existing.model_dump(exclude={"made_at"}) == claim.model_dump(exclude={"made_at"}):
+                    return existing
+                raise ValueError(
+                    f"Claim {claim.id!r} has been reviewed and cannot be rewritten. "
+                    "Record a correction, or add a new claim under a new id."
+                )
+            self.conn.execute(
+                """INSERT INTO claims
+                   (id, label, polarity, quotes_json, wording, cites_json, unanticipated, confidence, reason, judge, made_at, after_review_seq)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(seq), 0) FROM reviews))
+                   ON CONFLICT(id) DO UPDATE SET
+                     label = excluded.label, polarity = excluded.polarity, quotes_json = excluded.quotes_json,
+                     wording = excluded.wording, cites_json = excluded.cites_json, unanticipated = excluded.unanticipated,
+                     confidence = excluded.confidence, reason = excluded.reason, judge = excluded.judge,
+                     made_at = excluded.made_at, after_review_seq = excluded.after_review_seq""",
+                (claim.id, claim.label, claim.polarity, json.dumps(claim.quotes), claim.wording,
+                 json.dumps(claim.cites), int(claim.unanticipated), claim.confidence, claim.reason, claim.judge, claim.made_at),
             )
-        self.conn.execute(
-            """INSERT OR REPLACE INTO claims
-               (id, label, polarity, quotes_json, wording, cites_json, unanticipated, confidence, reason, judge, made_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            (claim.id, claim.label, claim.polarity, json.dumps(claim.quotes), claim.wording,
-             json.dumps(claim.cites), int(claim.unanticipated), claim.confidence, claim.reason, claim.judge, claim.made_at),
-        )
-        self.conn.commit()
         return claim
 
     def add_speaker_claim(
@@ -254,13 +346,20 @@ class Store:
         norm_dec = normalize_decision(decision)
         if norm_dec == "corrected" and not (corrected_value and corrected_value.strip()):
             raise ValueError("A 'corrected' review requires a non-empty corrected_value.")
+        if norm_dec == "confirmed" and corrected_value and corrected_value.strip():
+            # Saving both would keep the guess standing and quietly drop the person's own words.
+            raise ValueError(
+                "A 'confirmed' review cannot carry a corrected_value. Use decision='corrected' to put those "
+                "words in place of the guess, or leave corrected_value empty to confirm it as it stands."
+            )
         rev = Review(claim=claim_id, who=who, role=role, decision=norm_dec,
                      corrected_value=corrected_value.strip() if corrected_value else None, device=self.device)
         self.conn.execute(
             "INSERT INTO reviews (id, claim, who, role, decision, corrected_value, made_at, device) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (rev.id, rev.claim, rev.who, rev.role, rev.decision, rev.corrected_value, rev.when, rev.device),
         )
-        self.conn.commit()
+        if not self._in_write:
+            self.conn.commit()
         return rev
 
     def list_reviews(self, claim_id: str) -> list[Review]:
@@ -271,6 +370,10 @@ class Store:
     def set_use(self, claim_id: str, scope: UseScope, who: str) -> Use:
         """Promote or restrict a claim's use scope. Non-private scopes require an active, non-stale review."""
         resolved = self.resolve_claim(claim_id)
+        if resolved.withdrawn:
+            raise ValueError(
+                f"Claim {claim_id!r} was withdrawn. It stays withdrawn until the person reviews it again."
+            )
         if scope != "private":
             if resolved.state not in ("confirmed", "corrected"):
                 raise ValueError(
@@ -290,12 +393,25 @@ class Store:
     def withdraw_use(self, claim_id: str, who: str) -> Use:
         now = utc_now_iso()
         u = Use(claim=claim_id, scope="private", who=who, when=now, withdrawn_when=now)
-        self.conn.execute("INSERT INTO uses (id, claim, scope, who, made_at, withdrawn_at) VALUES (?, ?, 'private', ?, ?, ?)",
-                          (u.id, u.claim, who, now, now))
+        self.conn.execute(
+            "INSERT INTO uses (id, claim, scope, who, made_at, withdrawn_at, after_review_seq) "
+            "VALUES (?, ?, 'private', ?, ?, ?, (SELECT COALESCE(MAX(seq), 0) FROM reviews))",
+            (u.id, u.claim, who, now, now))
         self.conn.commit()
         return u
 
-    def resolve_claim(self, claim_id: str) -> StandingClaim:
+    def _last_rewording(self, claim_id: str) -> Optional[sqlite3.Row]:
+        """The most recent review that changed what the claim says (a correction, or a redirect with words)."""
+        return self.conn.execute(
+            "SELECT seq, corrected_value, made_at FROM reviews WHERE claim = ? AND decision IN ('corrected', 'wrong_goal') "
+            "AND corrected_value IS NOT NULL AND corrected_value != '' ORDER BY seq DESC LIMIT 1", (claim_id,),
+        ).fetchone()
+
+    def resolve_claim(self, claim_id: str, *, _memo: Optional[dict[str, StandingClaim]] = None,
+                      _path: tuple[str, ...] = ()) -> StandingClaim:
+        memo = _memo if _memo is not None else {}
+        if claim_id in memo:
+            return memo[claim_id]
         claim = self.get_claim(claim_id)
         if claim is None:
             raise KeyError(f"Unknown claim: {claim_id!r}")
@@ -303,33 +419,61 @@ class Store:
         latest = revs[-1] if revs else None
         state: ClaimState = latest.decision if latest else ("assumed" if claim.is_assumed else "guessed")
         standing_wording, standing_label = claim.wording, claim.label
-        if latest and latest.decision in ("corrected", "wrong_goal") and latest.corrected_value:
+        # A correction stays in force until another one replaces it. A later "confirmed" is a yes to the
+        # words that stand now, which are the corrected ones: that is all the person was shown.
+        reworded = self._last_rewording(claim.id)
+        if reworded is not None:
             if claim.wording:
-                standing_wording = latest.corrected_value
+                standing_wording = reworded["corrected_value"]
             else:
-                standing_label = latest.corrected_value
+                standing_label = reworded["corrected_value"]
 
         use_row = self.conn.execute("SELECT * FROM uses WHERE claim = ? ORDER BY seq DESC LIMIT 1", (claim.id,)).fetchone()
         use_scope: UseScope = use_row["scope"] if use_row else "private"
         withdrawn = bool(use_row and use_row["withdrawn_at"])
+        if withdrawn:
+            # A withdrawal holds until the person says yes again (Bilal, 10 Dec 2026). No one else can undo it.
+            if use_row["after_review_seq"] is not None:
+                again = self.conn.execute(
+                    "SELECT 1 FROM reviews WHERE claim = ? AND decision IN ('confirmed', 'corrected') AND seq > ? LIMIT 1",
+                    (claim.id, use_row["after_review_seq"]),
+                ).fetchone()
+            else:  # withdrawn by an earlier version: compare the two clocks as times
+                gone_at = self._parse_iso(use_row["withdrawn_at"])
+                again = next((r for r in revs if r.decision in ("confirmed", "corrected")
+                              and gone_at and (t := self._parse_iso(r.when)) and t > gone_at), None)
+            withdrawn = again is None
 
+        saved_after = self.conn.execute("SELECT after_review_seq FROM claims WHERE id = ?", (claim.id,)).fetchone()[0]
         stale = False
         for cited_id in claim.cites:
-            cited = self.resolve_claim(cited_id)
+            if cited_id == claim_id or cited_id in _path:
+                stale = True  # a claim that rests on itself rests on nothing
+                break
+            cited = self.resolve_claim(cited_id, _memo=memo, _path=_path + (claim_id,))
             if cited.state in ("not_true", "wrong_goal", "guessed", "assumed") or cited.withdrawn or cited.stale:
                 stale = True
                 break
-            if cited.latest_review and cited.latest_review.decision == "corrected" and cited.latest_review.when >= claim.made_at:
-                stale = True
-                break
+            changed = self._last_rewording(cited_id)
+            if changed is not None:
+                if saved_after is not None:
+                    reworded_later = changed["seq"] > saved_after
+                else:  # a claim saved by an earlier version: compare the two clocks as times, not as text
+                    a, b = self._parse_iso(changed["made_at"]), self._parse_iso(claim.made_at)
+                    reworded_later = (a >= b) if (a and b) else (changed["made_at"] >= claim.made_at)
+                if reworded_later:
+                    stale = True
+                    break
 
         quotes = [q for qid in claim.quotes if (q := self.get_quote(qid)) is not None]
         if not all(self.quote_in_source(q) for q in quotes):
             stale = True  # the source was re-imported and no longer holds these words
-        return StandingClaim(
+        out = StandingClaim(
             claim=claim, state=state, standing_wording=standing_wording, standing_label=standing_label,
             latest_review=latest, stale=stale, use_scope=use_scope, withdrawn=withdrawn, resolved_quotes=quotes,
         )
+        memo[claim_id] = out
+        return out
 
     def list_claims(
         self,
@@ -346,8 +490,9 @@ class Store:
         """
         rows = self.conn.execute("SELECT id FROM claims ORDER BY rowid ASC").fetchall()
         out: list[StandingClaim] = []
+        memo: dict[str, StandingClaim] = {}
         for r in rows:
-            sc = self.resolve_claim(r["id"])
+            sc = self.resolve_claim(r["id"], _memo=memo)
             if sc.state in ("not_true", "assumed") or sc.withdrawn:
                 continue
             if sc.state == "wrong_goal" and not (sc.latest_review and sc.latest_review.corrected_value):
@@ -366,13 +511,15 @@ class Store:
     def stale_claims(self) -> list[StandingClaim]:
         """Return claims whose cited evidence was corrected, rejected, or withdrawn, or whose quote left its source."""
         rows = self.conn.execute("SELECT id FROM claims ORDER BY rowid ASC").fetchall()
-        return [sc for r in rows if (sc := self.resolve_claim(r["id"])).stale and not sc.withdrawn]
+        memo: dict[str, StandingClaim] = {}
+        return [sc for r in rows if (sc := self.resolve_claim(r["id"], _memo=memo)).stale and not sc.withdrawn]
 
     def pending_reviews(self, *, near_only: bool = False) -> list[StandingClaim]:
         rows = self.conn.execute("SELECT id FROM claims ORDER BY rowid ASC").fetchall()
         waiting: list[StandingClaim] = []
+        memo: dict[str, StandingClaim] = {}
         for r in rows:
-            sc = self.resolve_claim(r["id"])
+            sc = self.resolve_claim(r["id"], _memo=memo)
             if sc.state == "guessed" and (not near_only or any(q.match_kind == "near" for q in sc.resolved_quotes)):
                 waiting.append(sc)
         return waiting
@@ -415,15 +562,46 @@ class Store:
         return len(out_rows)
 
     def import_review_sheet(self, csv_path: str | pathlib.Path, *, who: str, role: str) -> int:
-        applied = 0
-        with pathlib.Path(csv_path).open(newline="", encoding="utf-8") as f:
-            for row in csv.DictReader(f):
-                raw_dec = (row.get("decision") or "").strip()
-                if raw_dec:
-                    corr = (row.get("corrected_value") or "").strip() or None
-                    self.review(row["claim_id"], who=who, role=role, decision=raw_dec, corrected_value=corr)
-                    applied += 1
-        return applied
+        """Apply the decisions a reviewer filled in. All of the sheet is applied, or none of it.
+
+        Reads sheets saved by Excel as they come: with a byte-order mark, and with `;` or a tab between
+        cells where the computer's language uses the comma for decimals. A row with words in
+        `corrected_value` and no decision is a correction. A row that both confirms and corrects is
+        refused, because only one of the two can stand.
+        """
+        raw = pathlib.Path(csv_path).read_text(encoding="utf-8-sig")
+        header = raw.split("\n", 1)[0]
+        delimiter = max(",;\t", key=header.count)
+        todo: list[tuple[str, str, Optional[str]]] = []
+        problems: list[str] = []
+        reader = csv.DictReader(raw.splitlines(keepends=True), delimiter=delimiter)
+        if "claim_id" not in (reader.fieldnames or []) or "decision" not in (reader.fieldnames or []):
+            raise ValueError("The review sheet needs 'claim_id' and 'decision' columns in its first row.")
+        for line_no, row in enumerate(reader, start=2):
+            raw_dec = (row.get("decision") or "").strip()
+            corr = (row.get("corrected_value") or "").strip() or None
+            claim_id = (row.get("claim_id") or "").strip()
+            if not raw_dec and not corr:
+                continue
+            try:
+                decision = normalize_decision(raw_dec) if raw_dec else "corrected"
+            except ValueError as exc:
+                problems.append(f"row {line_no}: {exc}")
+                continue
+            if self.get_claim(claim_id) is None:
+                problems.append(f"row {line_no}: no claim {claim_id!r} in this record")
+            elif decision == "corrected" and not corr:
+                problems.append(f"row {line_no}: 'corrected' needs the corrected words in corrected_value")
+            elif decision == "confirmed" and corr:
+                problems.append(f"row {line_no}: says 'confirmed' and also gives corrected words; keep one")
+            else:
+                todo.append((claim_id, decision, corr))
+        if problems:
+            raise ValueError("Nothing was imported. Fix these rows and import again: " + "; ".join(problems))
+        with self._writing():
+            for claim_id, decision, corr in todo:
+                self.review(claim_id, who=who, role=role, decision=decision, corrected_value=corr)
+        return len(todo)
 
     # ── Encounter Protocol (Draft 0: met is not known; source != representation; first sight fades) ──
 
@@ -464,6 +642,7 @@ class Store:
         include_faded: bool = False,
         fade_after_days: float = 30.0,
         now_iso: str = "",
+        app: str = "",
     ) -> list[StandingEncounter]:
         """Resolve encounters with worked-out pass numbers, gaps, and first-sight fading.
 
@@ -481,6 +660,9 @@ class Store:
         if thing_is:
             clauses.append("thing_is = ?")
             params.append(thing_is)
+        if app:
+            clauses.append("app = ?")
+            params.append(app)
         where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         rows = self.conn.execute(
             f"SELECT * FROM encounters {where_sql} ORDER BY made_at ASC, seq ASC",
@@ -541,6 +723,7 @@ class Store:
         label_prefix: str = "",
         fade_after_days: float = 30.0,
         now_iso: str = "",
+        encounters_from_app: str = "",
     ) -> AloudMirror:
         """Build a bounded, humble statement of confirmed claims, candidate questions, encounters, and stale plans."""
         confirmed_items: list[dict] = []
@@ -553,10 +736,12 @@ class Store:
                 continue
             q_txt = sc.resolved_quotes[0].text if sc.resolved_quotes else ""
             src_id = sc.resolved_quotes[0].source if sc.resolved_quotes else ""
-            statement = sc.standing_wording or sc.standing_label
+            statement = sc.standing_wording or (
+                f"not {sc.standing_label}" if sc.claim.polarity == "denies" else sc.standing_label)
             confirmed_items.append({
                 "claim_id": sc.claim.id,
                 "label": sc.standing_label,
+                "polarity": sc.claim.polarity,
                 "state": sc.state,
                 "statement": statement,
                 "quote": q_txt,
@@ -574,7 +759,8 @@ class Store:
                 continue
             q_txt = sc.resolved_quotes[0].text if sc.resolved_quotes else ""
             src_id = sc.resolved_quotes[0].source if sc.resolved_quotes else ""
-            guess_text = sc.standing_wording or sc.standing_label
+            guess_text = sc.standing_wording or (
+                f"not {sc.standing_label}" if sc.claim.polarity == "denies" else sc.standing_label)
             question = (
                 f"I have an unconfirmed guess under {sc.standing_label}: \"{guess_text}\""
                 + (f", drawn from \"{q_txt}\"" if q_txt else "")
@@ -583,6 +769,7 @@ class Store:
             question_items.append({
                 "claim_id": sc.claim.id,
                 "label": sc.standing_label,
+                "polarity": sc.claim.polarity,
                 "guess": guess_text,
                 "quote": q_txt,
                 "source_id": src_id,
@@ -591,7 +778,8 @@ class Store:
             spoken.append(question)
 
         # Group non-faded encounters by (encounter.who, encounter.thing) keeping source vs representation distinct
-        active_encs = self.list_encounters(who=who, include_faded=False, fade_after_days=fade_after_days, now_iso=now_iso)
+        active_encs = self.list_encounters(who=who, include_faded=False, fade_after_days=fade_after_days,
+                                           now_iso=now_iso, app=encounters_from_app)
         by_thing: dict[str, dict[str, list[StandingEncounter]]] = {}
         for se in active_encs:
             bucket = by_thing.setdefault(se.encounter.thing, {"source": [], "representation": []})

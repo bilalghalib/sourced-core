@@ -28,7 +28,7 @@ import sqlite3
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Optional
-from urllib.parse import parse_qs, quote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from .mcp_stdio import MCP_TOOLS, handle_mcp_request
 from .models import utc_now_iso
@@ -105,7 +105,7 @@ def load_apps(home: pathlib.Path) -> dict[str, dict[str, Any]]:
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
 
 
-def add_app(home: pathlib.Path, name: str, *, relay: bool = False) -> str:
+def add_app(home: pathlib.Path, name: str, *, relay: bool = False, encounters: bool = False) -> str:
     """Give an app its own key. Returns the key once; only its hash is kept."""
     name = name.strip()
     if not name or not all(ch.isalnum() or ch in "-_." for ch in name) or name == REVIEW_PAGE:
@@ -114,7 +114,7 @@ def add_app(home: pathlib.Path, name: str, *, relay: bool = False) -> str:
     if name in apps and not apps[name].get("revoked_at"):
         raise ValueError(f"{name!r} already has a key. Revoke it first to give it a new one.")
     key = f"sk_{name}_{secrets.token_urlsafe(32)}"
-    apps[name] = {"key_sha256": _hash_key(key), "relay": bool(relay), "made_at": utc_now_iso(), "revoked_at": None}
+    apps[name] = {"key_sha256": _hash_key(key), "relay": bool(relay), "encounters": bool(encounters), "made_at": utc_now_iso(), "revoked_at": None}
     _write_private(home / "apps.json", json.dumps(apps, indent=2))
     return key
 
@@ -164,6 +164,8 @@ def capability_card(base_url: str) -> dict[str, Any]:
                 "The person makes one with: sourced-core key add <app-name>",
         "rules": [
             "An app reads what stands and proposes guesses; it sees only its own unreviewed guesses.",
+            "A source belongs to the app that saved it; another app cannot replace its text.",
+            "An app sees the encounters it recorded; the person approves an app to read the rest.",
             "Only the person reviews, on the review page. Send them to a claim's review_url.",
             "Every call leaves a receipt the person can read.",
         ],
@@ -180,13 +182,14 @@ def capability_card(base_url: str) -> dict[str, Any]:
 def _claim_card(sc: Any, *, actions: bool) -> str:
     e = html.escape
     quotes = "".join(f"<blockquote>{e(q.text)}</blockquote>" for q in sc.resolved_quotes)
-    wording = sc.standing_wording or sc.standing_label
+    denies = sc.claim.polarity == "denies"
+    wording = sc.standing_wording or (f"not {sc.standing_label}" if denies else sc.standing_label)
     out = [
         f'<div class="card" id="{e(sc.claim.id)}">',
         f'<div class="label">{e(sc.standing_label)}</div>',
         f'<div><a href="/claim/{quote(sc.claim.id)}">{e(wording)}</a></div>',
         quotes,
-        f'<div class="state">{e(sc.state)}{" · stale" if sc.stale else ""}'
+        f'<div class="state">{e(sc.state)}{" · denies " + e(sc.standing_label) if denies else ""}{" · stale" if sc.stale else ""}'
         f'{" · guessed by " + e(sc.claim.judge.removeprefix("app:")) if sc.claim.judge else ""}</div>',
     ]
     if actions:
@@ -259,6 +262,8 @@ def make_handler(*, db_path: pathlib.Path, home: pathlib.Path, frame: Optional[F
 
         def _body(self) -> bytes:
             length = int(self.headers.get("Content-Length") or 0)
+            if length < 0:
+                raise ValueError("Content-Length cannot be negative.")
             if length > MAX_BODY:
                 raise ValueError("Request body is too large.")
             return self.rfile.read(length) if length else b""
@@ -271,13 +276,15 @@ def make_handler(*, db_path: pathlib.Path, home: pathlib.Path, frame: Optional[F
             """Run one MCP message for an app and leave a receipt for every tool call."""
             store = Store(db_path, device=device)
             try:
-                resp = handle_mcp_request(store, frame, msg, app=app, may_review=bool(info.get("relay")))
+                resp = handle_mcp_request(store, frame, msg, app=app, may_review=bool(info.get("relay")),
+                                          may_read_encounters=bool(info.get("encounters")))
             finally:
                 store.close()
             if msg.get("method") == "tools/call" and resp is not None:
-                tool = str((msg.get("params") or {}).get("name") or "")
+                params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
+                tool = str(params.get("name") or "")
                 if "error" in resp:
-                    asked = (msg.get("params") or {}).get("arguments") or {}
+                    asked = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}
                     write_receipt(db_path, app, tool, [str(asked["claim_id"])] if asked.get("claim_id") else [],
                                   False, str(resp["error"].get("message", "")))
                 else:
@@ -311,7 +318,7 @@ def make_handler(*, db_path: pathlib.Path, home: pathlib.Path, frame: Optional[F
                                       "<p>On the computer that holds the record, run <code>sourced-core open</code>. "
                                       "It opens this page with your key.</p>")
                 if path.startswith("/claim/"):
-                    return self._claim_page(path[len("/claim/"):])
+                    return self._claim_page(unquote(path[len("/claim/"):]))
                 if path == "/receipts":
                     return self._receipts_page()
                 return self._review_page(parse_qs(url.query))
@@ -333,6 +340,11 @@ def make_handler(*, db_path: pathlib.Path, home: pathlib.Path, frame: Optional[F
                     return self._json(403, {"error": "Reviews come only from the signed-in review page."})
                 form = {k: v[0] for k, v in parse_qs(raw.decode("utf-8"), keep_blank_values=True).items()}
                 claim_id, decision = form.get("claim_id", ""), form.get("decision", "")
+                typed = (form.get("corrected_value") or "").strip()
+                if typed and decision == "confirmed":
+                    # Pressing Enter in the correction box sends the first button, "Yes, that is right".
+                    # Words the person typed are a correction, not a yes to the guess above them.
+                    decision = "corrected"
                 store = Store(db_path, device=device)
                 try:
                     store.review(claim_id, who=who, role="person", decision=decision,
@@ -422,7 +434,8 @@ def make_handler(*, db_path: pathlib.Path, home: pathlib.Path, frame: Optional[F
             )
             apps = "".join(
                 f"<li><strong>{e(name)}</strong>: {'revoked' if info.get('revoked_at') else 'active'}"
-                f"{', may pass on your answers' if info.get('relay') else ''}</li>" for name, info in load_apps(home).items()
+                f"{', may pass on your answers' if info.get('relay') else ''}"
+                f"{', may read what you met in other apps' if info.get('encounters') else ''}</li>" for name, info in load_apps(home).items()
             )
             self._html(200, "Receipts", "<p><a href='/review'>Your record</a></p><h1>Who has used your record</h1>"
                                         f"<h2>Apps with a key</h2><ul>{apps or '<li>No app has a key yet.</li>'}</ul>"
