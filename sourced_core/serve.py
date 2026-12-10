@@ -105,7 +105,7 @@ def load_apps(home: pathlib.Path) -> dict[str, dict[str, Any]]:
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
 
 
-def add_app(home: pathlib.Path, name: str, *, relay: bool = False) -> str:
+def add_app(home: pathlib.Path, name: str, *, relay: bool = False, encounters: bool = False) -> str:
     """Give an app its own key. Returns the key once; only its hash is kept."""
     name = name.strip()
     if not name or not all(ch.isalnum() or ch in "-_." for ch in name) or name == REVIEW_PAGE:
@@ -114,7 +114,7 @@ def add_app(home: pathlib.Path, name: str, *, relay: bool = False) -> str:
     if name in apps and not apps[name].get("revoked_at"):
         raise ValueError(f"{name!r} already has a key. Revoke it first to give it a new one.")
     key = f"sk_{name}_{secrets.token_urlsafe(32)}"
-    apps[name] = {"key_sha256": _hash_key(key), "relay": bool(relay), "made_at": utc_now_iso(), "revoked_at": None}
+    apps[name] = {"key_sha256": _hash_key(key), "relay": bool(relay), "encounters": bool(encounters), "made_at": utc_now_iso(), "revoked_at": None}
     _write_private(home / "apps.json", json.dumps(apps, indent=2))
     return key
 
@@ -164,6 +164,8 @@ def capability_card(base_url: str) -> dict[str, Any]:
                 "The person makes one with: sourced-core key add <app-name>",
         "rules": [
             "An app reads what stands and proposes guesses; it sees only its own unreviewed guesses.",
+            "A source belongs to the app that saved it; another app cannot replace its text.",
+            "An app sees the encounters it recorded; the person approves an app to read the rest.",
             "Only the person reviews, on the review page. Send them to a claim's review_url.",
             "Every call leaves a receipt the person can read.",
         ],
@@ -274,7 +276,8 @@ def make_handler(*, db_path: pathlib.Path, home: pathlib.Path, frame: Optional[F
             """Run one MCP message for an app and leave a receipt for every tool call."""
             store = Store(db_path, device=device)
             try:
-                resp = handle_mcp_request(store, frame, msg, app=app, may_review=bool(info.get("relay")))
+                resp = handle_mcp_request(store, frame, msg, app=app, may_review=bool(info.get("relay")),
+                                          may_read_encounters=bool(info.get("encounters")))
             finally:
                 store.close()
             if msg.get("method") == "tools/call" and resp is not None:
@@ -431,7 +434,8 @@ def make_handler(*, db_path: pathlib.Path, home: pathlib.Path, frame: Optional[F
             )
             apps = "".join(
                 f"<li><strong>{e(name)}</strong>: {'revoked' if info.get('revoked_at') else 'active'}"
-                f"{', may pass on your answers' if info.get('relay') else ''}</li>" for name, info in load_apps(home).items()
+                f"{', may pass on your answers' if info.get('relay') else ''}"
+                f"{', may read what you met in other apps' if info.get('encounters') else ''}</li>" for name, info in load_apps(home).items()
             )
             self._html(200, "Receipts", "<p><a href='/review'>Your record</a></p><h1>Who has used your record</h1>"
                                         f"<h2>Apps with a key</h2><ul>{apps or '<li>No app has a key yet.</li>'}</ul>"

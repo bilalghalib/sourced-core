@@ -44,6 +44,9 @@ _IGNORABLE = "\u00ad\u200b\u200c\u200d\u200e\u200f\u202a\u202b\u202c\u202d\u202e
 _INSIDE = rf"(?:[^\W_]|[{_MARKS}{re.escape(_IGNORABLE)}])"
 _WORD_RE = re.compile(rf"[^\W_]{_INSIDE}*(?:['’][^\W_]{_INSIDE}*)*", re.UNICODE)
 _IGNORABLE_RE = re.compile(f"[{re.escape(_IGNORABLE)}]")
+# Arabic tashkeel and Quranic reading marks: the same words whether written with them or without
+# (Bilal, 10 Dec 2026). Hamza and madda marks stay, since they change the letter.
+_TASHKEEL_RE = re.compile("[\u0610-\u061a\u064b-\u0652\u0656-\u065f\u0670\u06d6-\u06dc\u06df-\u06e4\u06e7\u06e8\u06ea-\u06ed\u08d3-\u08e1\u08e3-\u08ff]")
 _NOT_WORD_RE = re.compile(rf"(?:(?![{_MARKS}])[\W_])+", re.UNICODE)
 _MAX_OCCURRENCES = 2000
 
@@ -67,8 +70,8 @@ def _tokenize_with_spans(text: str) -> list[tuple[str, int, int]]:
 
 
 def _norm_word(raw: str) -> str:
-    """Fold case and typing differences only. Marks stay: a haraka or an accent can change the word."""
-    folded = unicodedata.normalize("NFC", _IGNORABLE_RE.sub("", raw).lower())
+    """Fold case, typing differences and Arabic tashkeel. Other marks stay: an accent can change the word."""
+    folded = unicodedata.normalize("NFC", _TASHKEEL_RE.sub("", _IGNORABLE_RE.sub("", raw)).lower())
     return _NOT_WORD_RE.sub("", folded)
 
 

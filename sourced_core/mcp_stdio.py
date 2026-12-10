@@ -97,12 +97,15 @@ MCP_TOOLS = [
 
 def handle_mcp_request(
     store: Store, frame: Optional[Frame], msg: dict[str, Any], *, app: str = "", may_review: bool = True,
+    may_read_encounters: bool = True,
 ) -> Optional[dict[str, Any]]:
     """Answer one MCP message.
 
     `app` names the calling app when a server knows it: its guesses are tagged `app:<name>`, and it sees
     only its own unreviewed guesses. `may_review=False` refuses `record_review`: the person answers on
-    their own review surface, not through an app.
+    their own review surface, not through an app. A source saved by one app cannot have its text replaced
+    by another. `may_read_encounters=False` shows an app only the encounters it recorded itself: what a
+    person met elsewhere is shared only with apps the person approved.
     """
     tag = f"app:{app}" if app else ""
     method = msg.get("method", "")
@@ -158,8 +161,11 @@ def handle_mcp_request(
             elif name == "propose_claim":
                 src = Source(id=str(args["source_id"]), kind="chat", text=str(args["source_text"]))
                 known = store.get_source(src.id)
+                if known is not None and known.sha256 != src.sha256 and tag and store.source_saved_by(src.id) != app:
+                    return _err(-32001, f"Source {src.id!r} was saved by someone else and its text is different. "
+                                        "Send the same text, or save yours under a source_id of your own.")
                 if known is None or known.sha256 != src.sha256:
-                    store.add_source(src)  # the same words sent again leave the saved source as it is
+                    store.add_source(src, saved_by=app)  # the same words sent again leave the saved source as it is
                 res = store.cut_quote(src.id, str(args["quote"]))
                 if not res.quotes:
                     return _err(-32602, f"Quote not found in source_text (outcome={res.outcome})")
@@ -203,6 +209,7 @@ def handle_mcp_request(
                 mirror = store.say_aloud(
                     who=str(args.get("who") or ""),
                     label_prefix=str(args.get("label_prefix") or ""),
+                    encounters_from_app="" if may_read_encounters else app,
                 )
                 data = mirror.model_dump()
                 if tag:

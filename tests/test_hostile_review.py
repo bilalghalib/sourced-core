@@ -413,35 +413,65 @@ def test_one_bad_line_does_not_end_the_stdio_server(tmp_path):
     assert replies[0]["error"]["code"] == -32700 and replies[1]["id"] == 7
 
 
-# ── Left as they are until Bilal answers (see the pull request) ──
+# ── Decided by Bilal on 10 Dec 2026 ──
 
-@pytest.mark.xfail(strict=True, reason="Question 1: may one app replace the text of a source it did not save?")
-def test_q1_an_app_cannot_replace_the_source_under_a_confirmed_claim(local):
+def test_an_app_cannot_replace_the_source_another_app_saved(local):
     claim_id = propose(local, local.versed)["claim_id"]
     call(f"{local.base}/review/act", headers=local.page(), data=f"claim_id={claim_id}&decision=confirmed".encode())
-    call(f"{local.base}/v1/propose_claim", headers=local.other, data={
+    code, body, _ = call(f"{local.base}/v1/propose_claim", headers=local.other, data={
         "source_id": "chat-1", "source_text": "Nobody should ever claim that I can meet Friday this week. I can't.",
         "quote": "I can't", "label": "x"})
+    assert code == 403 and "saved by someone else" in body
     assert Store(local.db).get_source("chat-1").text == FRIDAY
+    propose(local, local.other, quote="Friday")  # the same text is welcome: both apps may quote it
 
 
-@pytest.mark.xfail(strict=True, reason="Question 2: should Arabic with and without tashkeel count as the same words?")
-def test_q2_arabic_with_and_without_tashkeel_is_found():
-    assert cut("قَالَ الكِتَابُ مُفِيدٌ جِدًّا", "قال الكتاب مفيد جدا")[0] in ("normalised", "near")
+def test_an_app_cannot_replace_a_source_saved_outside_the_server(local):
+    Store(local.db).add_source(Source(id="talk:1", kind="transcript", text=FRIDAY))
+    code, _, _ = call(f"{local.base}/v1/propose_claim", headers=local.other, data={
+        "source_id": "talk:1", "source_text": "Other words.", "quote": "Other words.", "label": "x"})
+    assert code == 403 and Store(local.db).get_source("talk:1").text == FRIDAY
 
 
-@pytest.mark.xfail(strict=True, reason="Question 3: may anyone bring a withdrawn claim back without a new review?")
-def test_q3_a_withdrawn_claim_stays_withdrawn_until_the_person_says_so(tmp_path):
+def test_an_app_may_still_extend_its_own_source(local):
+    propose(local, local.versed)
+    longer = FRIDAY + " Next week I am away."
+    propose(local, local.versed, source_text=longer, quote="Next week I am away.")
+    assert Store(local.db).get_source("chat-1").text == longer
+
+
+def test_arabic_with_and_without_tashkeel_is_the_same_words():
+    vowelled, plain = "قَالَ الكِتَابُ مُفِيدٌ جِدًّا", "قال الكتاب مفيد جدا"
+    assert cut(vowelled, plain) == ("normalised", [vowelled])
+    assert cut(plain, vowelled) == ("normalised", [plain])
+    assert cut("إلى الأمام", "الى الامام")[0] != "normalised", "hamza is a letter, not tashkeel"
+    assert cut("Il est fermé.", "il est ferme")[0] != "normalised", "an accent is not tashkeel"
+
+
+def test_a_withdrawn_claim_stays_withdrawn_until_the_person_reviews_again(tmp_path):
     store, _, guess = friday_store(tmp_path)
     store.review(guess.id, who="bilal", role="person", decision="confirmed")
     store.set_use(guess.id, "public", who="bilal")
     store.withdraw_use(guess.id, who="bilal")
-    try:
-        store.set_use(guess.id, "public", who="some-app")
-    except ValueError:
-        pass
+    for scope in ("public", "private"):
+        with pytest.raises(ValueError, match="withdrawn"):
+            store.set_use(guess.id, scope, who="some-app")
     assert store.list_claims() == []
+    store.review(guess.id, who="bilal", role="person", decision="confirmed")
+    back = store.list_claims()
+    assert [c.claim.id for c in back] == [guess.id] and back[0].use_scope == "private", "back, and not public again by itself"
+    store.set_use(guess.id, "public", who="bilal")
 
+
+def test_an_app_reads_other_apps_encounters_only_when_the_person_approved_it(local, tmp_path):
+    local.tool("record_encounter", {"who": "bilal", "thing": "book:private-diary"}, local.versed)
+    assert "private-diary" not in json.dumps(local.tool("say_aloud", {"who": "bilal"}, local.other))
+    assert "private-diary" in json.dumps(local.tool("say_aloud", {"who": "bilal"}, local.versed)), "its own are always shown"
+    approved = {"Authorization": f"Bearer {add_app(tmp_path / 'home', 'approved-app', encounters=True)}"}
+    assert "private-diary" in json.dumps(local.tool("say_aloud", {"who": "bilal"}, approved))
+
+
+# ── Left as they are until Bilal answers (see the pull request) ──
 
 @pytest.mark.xfail(strict=True, reason="Question 4: should a claim with no quote and no citation stand once confirmed?")
 def test_q4_a_claim_with_no_source_does_not_stand(tmp_path):
@@ -449,12 +479,6 @@ def test_q4_a_claim_with_no_source_does_not_stand(tmp_path):
     claim = store.add_claim(Claim(label="diet.vegetarian", wording="Bilal is vegetarian"))
     store.review(claim.id, who="bilal", role="person", decision="confirmed")
     assert store.list_claims() == []
-
-
-@pytest.mark.xfail(strict=True, reason="Question 5: may every app read which things a person met in other apps?")
-def test_q5_an_app_reads_only_the_encounters_it_recorded(local):
-    local.tool("record_encounter", {"who": "bilal", "thing": "book:private-diary"}, local.versed)
-    assert "private-diary" not in json.dumps(local.tool("say_aloud", {"who": "bilal"}, local.other))
 
 
 @pytest.mark.xfail(strict=True, reason="Question 6: should a review sheet be safe to open in Excel as it is?")

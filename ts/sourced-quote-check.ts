@@ -47,6 +47,8 @@ const IGNORABLE = "\u00ad\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff\u06
 const INSIDE = `[\\p{L}\\p{N}\\p{M}${IGNORABLE}]`;
 const WORD_RE = new RegExp(`[\\p{L}\\p{N}]${INSIDE}*(?:['’][\\p{L}\\p{N}]${INSIDE}*)*`, "gu");
 const IGNORABLE_RE = new RegExp(`[${IGNORABLE}]`, "gu");
+// Arabic tashkeel and Quranic reading marks: the same words with them or without. Hamza and madda marks stay.
+const TASHKEEL_RE = /[\u0610-\u061a\u064b-\u0652\u0656-\u065f\u0670\u06d6-\u06dc\u06df-\u06e4\u06e7\u06e8\u06ea-\u06ed\u08d3-\u08e1\u08e3-\u08ff]/gu;
 const NO_SPACE_SCRIPT_RE = /[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\u{20000}-\u{2fa1f}]/u;
 const MAX_OCCURRENCES = 2000;
 
@@ -67,7 +69,7 @@ function tokenizeWithSpans(text: string): TokenSpan[] {
   const out: TokenSpan[] = [];
   for (const m of text.matchAll(WORD_RE)) {
     const raw = m[0];
-    const norm = raw.replace(IGNORABLE_RE, "").toLowerCase().normalize("NFC").replace(/[^\p{L}\p{N}\p{M}]+/gu, "");
+    const norm = raw.replace(IGNORABLE_RE, "").replace(TASHKEEL_RE, "").toLowerCase().normalize("NFC").replace(/[^\p{L}\p{N}\p{M}]+/gu, "");
     if (norm && m.index !== undefined) {
       out.push({ norm, start: m.index, end: m.index + raw.length });
     }

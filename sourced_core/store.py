@@ -115,6 +115,11 @@ class Store:
             self.conn.execute("ALTER TABLE claims ADD COLUMN unanticipated INTEGER NOT NULL DEFAULT 0")
         if "device" not in {r[1] for r in self.conn.execute("PRAGMA table_info(reviews)").fetchall()}:
             self.conn.execute("ALTER TABLE reviews ADD COLUMN device TEXT NOT NULL DEFAULT ''")
+        if "saved_by" not in {r[1] for r in self.conn.execute("PRAGMA table_info(sources)").fetchall()}:
+            # Which app saved a source through the server ('' when a trusted local tool did).
+            self.conn.execute("ALTER TABLE sources ADD COLUMN saved_by TEXT NOT NULL DEFAULT ''")
+        if "after_review_seq" not in {r[1] for r in self.conn.execute("PRAGMA table_info(uses)").fetchall()}:
+            self.conn.execute("ALTER TABLE uses ADD COLUMN after_review_seq INTEGER")
         if "after_review_seq" not in cols:
             # The store's own clock: how many reviews the record held when this claim was saved. A claim's
             # `made_at` comes from whoever wrote it, so it cannot decide what the claim was built on.
@@ -143,7 +148,12 @@ class Store:
     def close(self) -> None:
         self.conn.close()
 
-    def add_source(self, source: Source) -> Source:
+    def source_saved_by(self, source_id: str) -> Optional[str]:
+        """The app that first saved this source through the server, '' for a trusted local tool, None if unknown."""
+        r = self.conn.execute("SELECT saved_by FROM sources WHERE id = ?", (source_id,)).fetchone()
+        return None if r is None else r["saved_by"]
+
+    def add_source(self, source: Source, *, saved_by: str = "") -> Source:
         """Save a source. Saving changed text under an existing id is a new revision of that source.
 
         Quotes already cut from it are re-anchored when their exact words are still there. A quote whose
@@ -172,9 +182,11 @@ class Store:
                              moved.start_sec, moved.end_sec, moved.message_id, q.id),
                         )
             self.conn.execute(
-                "INSERT OR REPLACE INTO sources (id, sha256, kind, text, origin, timings_json, messages_json) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "INSERT OR REPLACE INTO sources (id, sha256, kind, text, origin, timings_json, messages_json, saved_by) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT saved_by FROM sources WHERE id = ?), ?))",
                 (source.id, source.sha256, source.kind, source.text, source.origin,
-                 json.dumps([t.model_dump() for t in source.timings]), json.dumps([m.model_dump() for m in source.messages])),
+                 json.dumps([t.model_dump() for t in source.timings]), json.dumps([m.model_dump() for m in source.messages]),
+                 source.id, saved_by),
             )
         return source
 
@@ -358,6 +370,10 @@ class Store:
     def set_use(self, claim_id: str, scope: UseScope, who: str) -> Use:
         """Promote or restrict a claim's use scope. Non-private scopes require an active, non-stale review."""
         resolved = self.resolve_claim(claim_id)
+        if resolved.withdrawn:
+            raise ValueError(
+                f"Claim {claim_id!r} was withdrawn. It stays withdrawn until the person reviews it again."
+            )
         if scope != "private":
             if resolved.state not in ("confirmed", "corrected"):
                 raise ValueError(
@@ -377,8 +393,10 @@ class Store:
     def withdraw_use(self, claim_id: str, who: str) -> Use:
         now = utc_now_iso()
         u = Use(claim=claim_id, scope="private", who=who, when=now, withdrawn_when=now)
-        self.conn.execute("INSERT INTO uses (id, claim, scope, who, made_at, withdrawn_at) VALUES (?, ?, 'private', ?, ?, ?)",
-                          (u.id, u.claim, who, now, now))
+        self.conn.execute(
+            "INSERT INTO uses (id, claim, scope, who, made_at, withdrawn_at, after_review_seq) "
+            "VALUES (?, ?, 'private', ?, ?, ?, (SELECT COALESCE(MAX(seq), 0) FROM reviews))",
+            (u.id, u.claim, who, now, now))
         self.conn.commit()
         return u
 
@@ -413,6 +431,18 @@ class Store:
         use_row = self.conn.execute("SELECT * FROM uses WHERE claim = ? ORDER BY seq DESC LIMIT 1", (claim.id,)).fetchone()
         use_scope: UseScope = use_row["scope"] if use_row else "private"
         withdrawn = bool(use_row and use_row["withdrawn_at"])
+        if withdrawn:
+            # A withdrawal holds until the person says yes again (Bilal, 10 Dec 2026). No one else can undo it.
+            if use_row["after_review_seq"] is not None:
+                again = self.conn.execute(
+                    "SELECT 1 FROM reviews WHERE claim = ? AND decision IN ('confirmed', 'corrected') AND seq > ? LIMIT 1",
+                    (claim.id, use_row["after_review_seq"]),
+                ).fetchone()
+            else:  # withdrawn by an earlier version: compare the two clocks as times
+                gone_at = self._parse_iso(use_row["withdrawn_at"])
+                again = next((r for r in revs if r.decision in ("confirmed", "corrected")
+                              and gone_at and (t := self._parse_iso(r.when)) and t > gone_at), None)
+            withdrawn = again is None
 
         saved_after = self.conn.execute("SELECT after_review_seq FROM claims WHERE id = ?", (claim.id,)).fetchone()[0]
         stale = False
@@ -612,6 +642,7 @@ class Store:
         include_faded: bool = False,
         fade_after_days: float = 30.0,
         now_iso: str = "",
+        app: str = "",
     ) -> list[StandingEncounter]:
         """Resolve encounters with worked-out pass numbers, gaps, and first-sight fading.
 
@@ -629,6 +660,9 @@ class Store:
         if thing_is:
             clauses.append("thing_is = ?")
             params.append(thing_is)
+        if app:
+            clauses.append("app = ?")
+            params.append(app)
         where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         rows = self.conn.execute(
             f"SELECT * FROM encounters {where_sql} ORDER BY made_at ASC, seq ASC",
@@ -689,6 +723,7 @@ class Store:
         label_prefix: str = "",
         fade_after_days: float = 30.0,
         now_iso: str = "",
+        encounters_from_app: str = "",
     ) -> AloudMirror:
         """Build a bounded, humble statement of confirmed claims, candidate questions, encounters, and stale plans."""
         confirmed_items: list[dict] = []
@@ -743,7 +778,8 @@ class Store:
             spoken.append(question)
 
         # Group non-faded encounters by (encounter.who, encounter.thing) keeping source vs representation distinct
-        active_encs = self.list_encounters(who=who, include_faded=False, fade_after_days=fade_after_days, now_iso=now_iso)
+        active_encs = self.list_encounters(who=who, include_faded=False, fade_after_days=fade_after_days,
+                                           now_iso=now_iso, app=encounters_from_app)
         by_thing: dict[str, dict[str, list[StandingEncounter]]] = {}
         for se in active_encs:
             bucket = by_thing.setdefault(se.encounter.thing, {"source": [], "representation": []})
