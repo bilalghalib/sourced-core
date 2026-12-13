@@ -1,7 +1,7 @@
 """Hostile review of 0.3.0 (10 Dec 2026): each test here failed on the released code.
 
-Tests marked `xfail` are not fixed on purpose. Each one names a behaviour that might be intended,
-and waits for Bilal's answer before the code changes.
+Six behaviours that might have been intended were put to Bilal as questions. His answers of 10 and
+13 Dec 2026 are built in, and each has its test below.
 """
 
 import csv
@@ -238,7 +238,7 @@ def test_saving_the_same_words_again_keeps_speakers_and_timings(tmp_path):
 
 def sheet_rows(store, tmp_path):
     store.export_review_sheet(tmp_path / "sheet.csv")
-    with (tmp_path / "sheet.csv").open(newline="", encoding="utf-8") as f:
+    with (tmp_path / "sheet.csv").open(newline="", encoding="utf-8-sig") as f:
         return list(csv.DictReader(f))
 
 
@@ -471,20 +471,32 @@ def test_an_app_reads_other_apps_encounters_only_when_the_person_approved_it(loc
     assert "private-diary" in json.dumps(local.tool("say_aloud", {"who": "bilal"}, approved))
 
 
-# ── Left as they are until Bilal answers (see the pull request) ──
-
-@pytest.mark.xfail(strict=True, reason="Question 4: should a claim with no quote and no citation stand once confirmed?")
-def test_q4_a_claim_with_no_source_does_not_stand(tmp_path):
+def test_a_confirmed_claim_with_no_quote_stands_but_never_leaves_private(tmp_path):
+    # Bilal, 13 Dec 2026: keep claims he confirms. His yes is the source; the claim still cannot be shared wider.
     store = Store(tmp_path / "r.db")
     claim = store.add_claim(Claim(label="diet.vegetarian", wording="Bilal is vegetarian"))
+    assert store.list_claims() == [], "it does not stand before he says yes"
     store.review(claim.id, who="bilal", role="person", decision="confirmed")
-    assert store.list_claims() == []
+    assert [c.standing_wording for c in store.list_claims()] == ["Bilal is vegetarian"]
+    with pytest.raises(ValueError, match="without quote"):
+        store.set_use(claim.id, "public", who="bilal")
 
 
-@pytest.mark.xfail(strict=True, reason="Question 6: should a review sheet be safe to open in Excel as it is?")
-def test_q6_a_sheet_cell_cannot_run_as_a_formula(tmp_path):
-    store, quote, _ = friday_store(tmp_path)
-    store.add_claim(Claim(label="x", quotes=[quote.id], wording='=HYPERLINK("http://example.org","click")'))
+def test_a_review_sheet_opens_safely_in_excel_and_comes_back(tmp_path):
+    store = Store(tmp_path / "r.db")
+    store.add_source(Source(id="a", text="قال: هذا كتابٌ مفيدٌ، نعم\n- I can meet Friday this week."))
+    formula = store.add_claim(Claim(id="-risky", label="كتاب", quotes=[store.cut_quote("a", "هذا كتابٌ مفيدٌ").quotes[0].id],
+                                    wording='=HYPERLINK("http://example.org","click")'))
+    store.add_claim(Claim(label="b", quotes=[store.cut_quote("a", "- I can meet Friday this week.").quotes[0].id]))
     store.export_review_sheet(tmp_path / "sheet.csv")
-    with (tmp_path / "sheet.csv").open(newline="", encoding="utf-8") as f:
-        assert not any(row["wording"].startswith("=") for row in csv.DictReader(f))
+    raw = (tmp_path / "sheet.csv").read_bytes()
+    assert raw.startswith(b"\xef\xbb\xbf"), "the mark that tells Excel this is UTF-8, so Arabic shows as Arabic"
+    with (tmp_path / "sheet.csv").open(newline="", encoding="utf-8-sig") as f:
+        rows = list(csv.DictReader(f))
+    assert rows[0]["quote_text"] == "هذا كتابٌ مفيدٌ"
+    for row in rows:
+        assert not any(str(cell)[:1] in "=+-@" for cell in row.values() if cell), row
+    rows[0]["decision"] = "confirmed"
+    write_sheet(tmp_path / "back.csv", rows, encoding="utf-8-sig", delimiter=";")
+    assert store.import_review_sheet(tmp_path / "back.csv", who="noor", role="researcher") == 1
+    assert store.resolve_claim(formula.id).state == "confirmed"

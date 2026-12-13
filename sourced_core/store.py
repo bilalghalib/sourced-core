@@ -97,6 +97,13 @@ REVIEW_SHEET_FIELDS = [
 ]
 
 
+def _plain_cell(value: object) -> object:
+    """A spreadsheet runs a cell that starts with = + - or @ as a formula. A leading apostrophe makes it text."""
+    if isinstance(value, str) and value[:1] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + value
+    return value
+
+
 class Store:
     """One SQLite file per project."""
 
@@ -555,10 +562,12 @@ class Store:
             })
         p = pathlib.Path(csv_path)
         p.parent.mkdir(parents=True, exist_ok=True)
-        with p.open("w", newline="", encoding="utf-8") as f:
+        # Written for Excel, where reviewers open it (Bilal, 13 Dec 2026): the byte-order mark makes Excel
+        # read Arabic as Arabic, and a cell that would run as a formula is turned into plain text.
+        with p.open("w", newline="", encoding="utf-8-sig") as f:
             writer = csv.DictWriter(f, fieldnames=REVIEW_SHEET_FIELDS)
             writer.writeheader()
-            writer.writerows(out_rows)
+            writer.writerows({k: _plain_cell(v) for k, v in row.items()} for row in out_rows)
         return len(out_rows)
 
     def import_review_sheet(self, csv_path: str | pathlib.Path, *, who: str, role: str) -> int:
@@ -581,6 +590,8 @@ class Store:
             raw_dec = (row.get("decision") or "").strip()
             corr = (row.get("corrected_value") or "").strip() or None
             claim_id = (row.get("claim_id") or "").strip()
+            if claim_id.startswith("'") and self.get_claim(claim_id) is None:
+                claim_id = claim_id[1:]  # the guard this library puts on a cell that looks like a formula
             if not raw_dec and not corr:
                 continue
             try:
