@@ -45,6 +45,18 @@
       "proposed": "The committee voted unanimously to build a new swimming pool.",
       "expected_outcome": "not_found",
       "expected_quotes": []
+    },
+    {
+      "name": "near_cut_inside_a_word_widens_to_the_whole_word",
+      "proposed": "we can reduce the time to two minute",
+      "expected_outcome": "near",
+      "expected_quotes": ["we can reduce the time to two minutes"]
+    },
+    {
+      "name": "near_cut_inside_first_and_last_word",
+      "proposed": "lows for some flexibility as need",
+      "expected_outcome": "near",
+      "expected_quotes": ["allows for some flexibility as needed"]
     }
   ]
 }
