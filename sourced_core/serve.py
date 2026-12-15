@@ -39,7 +39,7 @@ DEFAULT_PORT = 7687
 DEFAULT_HOME = pathlib.Path.home() / ".sourced"
 COOKIE = "sourced_key"
 MAX_BODY = 8 * 1024 * 1024
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 REVIEW_PAGE = "review-page"
 
 RECEIPTS_SQL = """
