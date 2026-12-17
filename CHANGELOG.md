@@ -1,0 +1,49 @@
+# Changes
+
+Versions follow `0.MINOR.PATCH`. A new MINOR can change behaviour, and this file says how. A new PATCH
+only fixes. Apps pin an exact tag, for example
+`sourced-core @ git+https://github.com/bilalghalib/sourced-core.git@v0.4.0`, and move up on purpose.
+
+## 0.4.0 (15 Dec 2026)
+
+The result of a hostile review of 0.3.0. A record file made by 0.3.0 opens as it is; the new columns
+and rules are added the first time 0.4.0 opens it.
+
+### What an app may need to change
+
+- `Store.review(decision="confirmed", corrected_value=...)` raises. Send `corrected` when there are words.
+- A "confirmed" after a "corrected" keeps the corrected wording.
+- A quote that starts or stops inside a word ("I can" from "I cannot") is `near`, not `exact`.
+- Arabic that differs only in tashkeel is `normalised`, where it was `not_found`.
+- `set_use` raises on a withdrawn claim until the person reviews it again.
+- Plain SQL that edits or deletes a review, or a reviewed claim, fails.
+- `import_review_sheet` imports every row or none, and raises `ValueError` naming the bad rows.
+- An exported review sheet starts with a byte-order mark: read it as `utf-8-sig`. Cells that would run
+  as a formula start with an apostrophe.
+- Through `sourced-core serve`: an app cannot replace the text of a source it did not save (403), reads
+  only the encounters it recorded unless its key was made with `--encounters`, and has its own name
+  stamped on the encounters it records.
+
+### Fixed
+
+- A cut no longer drops the last mark of a vowelled Arabic word or of an accent typed as a separate mark.
+- The same accented text typed composed or decomposed is the same words.
+- Invisible direction and joining marks and the tatweel no longer split a word.
+- A quote is not re-anchored inside another word when its source is re-imported.
+- A source holding a NUL character keeps its quotes.
+- A plan cannot avoid going stale through its `made_at`; the store keeps its own counter.
+- A claim cannot cite itself, and a record that already holds such a circle still reads.
+- Long chains of summaries resolve quickly.
+- A review landing while a claim is being saved cannot be overwritten.
+- Saving the same source text again keeps its speakers, timings and origin.
+- Review sheets saved by Excel import (byte-order mark; `;` or tab between cells), and a correction with
+  no decision is kept as a correction.
+- On the review page, typing a correction and pressing Enter records the correction.
+- `list_claims`, `say_aloud` and the review card show whether a claim affirms or denies.
+- `say_aloud` no longer shows another app's unreviewed guess once it is stale.
+- Review links work for claim ids with a colon.
+- Malformed calls get an error reply, and one bad line no longer ends `sourced-core mcp`.
+
+## 0.3.0
+
+Encounter Protocol, ingest, serve; re-imported sources re-anchor or retire their quotes.

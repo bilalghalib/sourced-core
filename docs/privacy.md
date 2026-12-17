@@ -2,7 +2,7 @@
 
 Sourced Core can run locally without a hosted account. That keeps Core's ordinary storage and quote-checking operations on the machine where they run. It does not automatically make every integration private, authenticate every review, or isolate applications that share a database.
 
-This guide describes the public 0.3.0 implementation. It is not a security certification or a claim about a separately operated service.
+This guide describes the public 0.4.0 implementation. It is not a security certification or a claim about a separately operated service.
 
 ## Which boundary are you using?
 
@@ -10,7 +10,7 @@ This guide describes the public 0.3.0 implementation. It is not a security certi
 |---|---|
 | Python `Store` or direct SQLite access | The caller is trusted with the database. It can read records and call review/use methods. Filesystem access can bypass application-level checks. |
 | `sourced-core mcp` over stdio | The client launches a trusted local process. It can propose claims and record reviews. There is no independent per-app identity or human-authentication boundary in this adapter. |
-| `sourced-core serve` over HTTP | App keys authenticate callers. Ordinary app keys cannot submit reviews; keys created with `--relay` can. Unreviewed app-tagged guesses are filtered by app. Reviewed claims are available to all authorized apps. |
+| `sourced-core serve` over HTTP | App keys authenticate callers. Ordinary app keys cannot submit reviews; keys created with `--relay` can. Unreviewed app-tagged guesses are filtered by app. Reviewed claims are available to all authorized apps. An app cannot replace the text of a source another app saved, and it reads other apps' encounters only if its key was made with `--encounters`. |
 | Browser quote-check demo | The TypeScript checker runs in the browser. The lifecycle panel replays generated Python results; it is not a running Python store or a test of app isolation. |
 | `check-prompt` or a configured remote judge | Content is sent to the configured endpoint. That endpoint may send it onward to a model provider. Review that path separately from local storage. |
 

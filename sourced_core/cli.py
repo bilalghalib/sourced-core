@@ -293,7 +293,7 @@ def cmd_key(args: argparse.Namespace) -> int:
     home = _pl.Path(args.home).expanduser()
     try:
         if args.action == "add":
-            key = serve.add_app(home, args.app, relay=args.relay)
+            key = serve.add_app(home, args.app, relay=args.relay, encounters=args.encounters)
             print(f"Key for {args.app} (shown once, give it to that app only):\n{key}")
         elif args.action == "revoke":
             serve.revoke_app(home, args.app)
@@ -301,7 +301,7 @@ def cmd_key(args: argparse.Namespace) -> int:
         else:
             for name, info in serve.load_apps(home).items():
                 state = "revoked" if info.get("revoked_at") else "active"
-                print(f"{name}\t{state}\t{'relay' if info.get('relay') else ''}")
+                print(f"{name}\t{state}\t{'relay' if info.get('relay') else ''}\t{'encounters' if info.get('encounters') else ''}")
     except (KeyError, ValueError) as exc:
         raise SystemExit(str(exc)) from exc
     return 0
@@ -389,6 +389,7 @@ def build_parser() -> argparse.ArgumentParser:
     ky.add_argument("action", choices=("add", "list", "revoke"))
     ky.add_argument("app", nargs="?", default="")
     ky.add_argument("--relay", action="store_true", help="Let this app pass on reviews the person pressed inside it.")
+    ky.add_argument("--encounters", action="store_true", help="Let this app read what the person met in other apps.")
     ky.add_argument("--home", default="~/.sourced")
     ky.set_defaults(func=cmd_key)
 

@@ -1,14 +1,15 @@
 [build-system]
-requires = ["setuptools>=68.0", "wheel"]
+requires = ["setuptools>=77.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "sourced-core"
-version = "0.3.0"
+version = "0.4.0"
 description = "Keep exact words, let a judge propose, record who reviewed, and track permitted use."
 readme = "README.md"
 requires-python = ">=3.10"
-license = {text = "MIT"}
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [{name = "Bilal Ghalib"}]
 dependencies = [
     "pydantic>=2.0",
@@ -17,9 +18,9 @@ dependencies = [
 ]
 
 [project.urls]
-Repository = "https://github.com/bilalghalib/sourced-core"
-Documentation = "https://github.com/bilalghalib/sourced-core/blob/main/README.md"
-Issues = "https://github.com/bilalghalib/sourced-core/issues"
+Homepage = "https://github.com/bilalghalib/sourced-core"
+Changelog = "https://github.com/bilalghalib/sourced-core/blob/main/CHANGELOG.md"
+"Hosted Sourced" = "https://sourced.adab.studio"
 
 [project.optional-dependencies]
 local = [
