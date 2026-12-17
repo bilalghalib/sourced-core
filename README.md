@@ -1,62 +1,43 @@
 # `sourced-core`
 
-**Keep exact words. Make aims explicit. Let humans confirm or redirect. Drop stale plans automatically.**
+**Keep exact words. Let people correct interpretations. Flag plans that depend on them.**
 
 Made by [Bilal Ghalib](https://bilalghalib.com) at [Adab Studio](https://adab.studio). Contact: [bg@bilalghalib.com](mailto:bg@bilalghalib.com).
 
-`sourced-core` is a small (about 3,500 lines), zero-server, MIT-licensed Python library backed by **one SQLite file** (plus a ~320-line zero-dependency TypeScript quote-check twin in `ts/`). Two tools on the same computer can open one `sourced.db` file—directly or via `sourced-core mcp`—so a correction you make in one tool immediately updates the next and invalidates downstream plans built on the old guess.
+`sourced-core` is an MIT-licensed Python library that keeps source passages, interpretations and human reviews in **one local SQLite file**. Two tools using the same file can see a correction on their next read. Plans that cite the old interpretation are marked stale. A [TypeScript quote checker](https://github.com/bilalghalib/sourced-core/blob/main/ts/sourced-quote-check.ts) is also included.
 
-For cross-device/cloud sharing, OAuth capability grants, pairwise IDs, and per-read access receipts, use hosted Sourced at **[sourced.adab.studio](https://sourced.adab.studio)**.
+## Should this mentor still get an invitation?
 
----
+> I may leave Beirut this year. I could still mentor the team online. I speak Arabic.
 
-## Install
+A tool quotes the first sentence accurately and concludes the mentor is unavailable. A reviewer accepts the mistake. The programme drops the mentor from its roster and plans to skip the next online invitation. When the mentor corrects the record, which decisions need another look?
 
-Python 3.10 or newer:
+The [example](https://github.com/bilalghalib/sourced-core/blob/main/examples/mentor.py) uses a fictional message and scripted reviews. Two tools share a temporary SQLite file. Nothing is sent to a model or an actual mentor.
 
-```bash
-python3 -m pip install sourced-core
-```
-
-If PyPI doesn't have it yet, install straight from GitHub:
+Run this with Git and Python 3.10 or newer on macOS or Linux. See [installation instructions](https://github.com/bilalghalib/sourced-core/blob/main/INSTALL.md) for Windows, development and pinning a dependency.
 
 ```bash
-python3 -m pip install "git+https://github.com/bilalghalib/sourced-core.git"
+git clone https://github.com/bilalghalib/sourced-core.git
+cd sourced-core
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install .
+python examples/mentor.py
 ```
 
-To pin a version in another repo, or to work on the library, see [INSTALL.md](https://github.com/bilalghalib/sourced-core/blob/main/INSTALL.md).
+The final five lines show what the roster tool reads after the correction.
 
----
-
-## Before vs. After (The "Friday Mistake")
-
-You say in Tool A: **`"I can meet Friday this week."`**
-A background pass guesses **`"Fridays work for me"`** and drafts a recurring plan **`"Book Fridays"`**.
-
-```python
-from sourced_core import Claim, Source, Store
-
-store = Store("./record.db")
-src = store.add_source(Source(id="chat-1", kind="chat", text="I can meet Friday this week."))
-quote = store.cut_quote("chat-1", "I can meet Friday this week.").quotes[0]
-
-guess = store.add_claim(Claim(label="availability", quotes=[quote.id], wording="Fridays work for me", judge="llm"))
-
-# 1. Unreviewed guesses stay quarantined: default reads are empty, and public/project sharing is refused
-assert store.list_claims() == []
-# store.set_use(guess.id, "public", who="app")  # -> ValueError: unreviewed guess cannot leave private scope
-
-# 2. You correct it once -> "This Friday only"
-store.review(guess.id, who="bilal", role="person", decision="confirmed")
-plan = store.add_claim(Claim(label="plan.calendar", wording="Book Fridays", cites=[guess.id]))
-store.review(plan.id, who="bilal", role="person", decision="confirmed")
-
-store.review(guess.id, who="bilal", role="person", decision="corrected", corrected_value="This Friday only")
-
-# 3. Tool B reads tomorrow: sees "This Friday only" + exact quote, and "Book Fridays" automatically drops out as stale!
-assert [c.standing_wording for c in store.list_claims()] == ["This Friday only"]
-assert [c.standing_wording for c in store.stale_claims()] == ["Book Fridays"]
+```text
+Correction: Open to mentoring online
+Stale (direct): Remove from mentor pool
+Stale (indirect): Skip remote invitation
+Unchanged: Speaks Arabic
+Still current (unlinked copy): Remove from mentor pool
 ```
+
+**Why does the same instruction appear twice?** One copy cites the mistaken interpretation. Its dependent plan also becomes stale. A second copy only links to the source quotation, so it remains current even though it is wrong. The independent language claim remains current too.
+
+Applications must record dependencies with `cites` and check the record before acting. Stale claims drop out of `list_claims()` and remain visible in `stale_claims()`. The library cannot undo an action already taken. [Hosted Sourced](https://sourced.adab.studio) is a separate service.
 
 ---
 
@@ -77,7 +58,7 @@ Do **not** adopt `sourced-core` if a simpler single-app tool already fits your j
 ## Two Parsimonious Layers ("Ledger + Step")
 
 1. **Layer 1 — The Ledger (`Store` + `Frame`):**
-   - **5 SQLite tables:** `sources`, `quotes`, `claims`, `reviews`, `uses`.
+   - **SQLite tables** include `sources`, `quotes`, `claims`, `reviews`, `uses` and `encounters`.
    - **Quote cutter (`check_quote`):** `exact`, `normalised` (100% identical word sequence), `stitched` (`...` split into 2+ quotes), `near` (flagged with inline word diff `[-do not -> +don't+]`), `not_found` (refused).
    - **Three-way alignment:** `Frame(author, aim, default_move, labels)` makes the prompt author's aim explicit; `Claim.unanticipated=True` records corpus surprises (*"something else emerged"* in bulk VIA journals); `Review(decision="wrong_goal")` lets a participant redirect the aim itself.
    - *Bulk research projects (`Transcript Explorer`, `Erowid / VIA`) use Layer 1 and stop.*
@@ -168,13 +149,11 @@ The walkthrough command and redirect enforcement require version **0.3.0** or ne
 
 Saving changed text under an existing source id (`add_source`, or any ingest command run again) is a new revision of that source. Quotes whose exact words are still there keep their id and move to where the words now sit. A quote whose words are gone keeps its record of what was said, but every claim resting on it reads as `stale`: it leaves `list_claims()`, shows up in `stale_claims()`, and cannot leave private scope. Cut a new quote from the new text and review it, or save the earlier text again, to make it stand.
 
-## Install & Benchmark Judges (`sourced-core try`)
+## Benchmark Judges (`sourced-core try`)
 
-The gold file lives in this repo, so clone it first:
+Run this from the same checkout and virtual environment as the mentor example.
 
 ```bash
-git clone https://github.com/bilalghalib/sourced-core.git && cd sourced-core
-python3 -m pip install -e .   # other repos: see INSTALL.md
 sourced-core try --gold examples/eval_traps.jsonl --judges keyword
 ```
 
