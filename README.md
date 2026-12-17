@@ -1,14 +1,18 @@
 # `sourced-core`
 
-**Keep exact words. Make aims explicit. Let humans confirm or redirect. Drop stale plans automatically.**
+**Keep exact words. Make aims explicit. Let humans confirm or redirect. Flag plans that depend on a corrected claim.**
 
 Made by [Bilal Ghalib](https://bilalghalib.com) at [Adab Studio](https://adab.studio). Contact: [bg@bilalghalib.com](mailto:bg@bilalghalib.com).
 
 `sourced-core` is an MIT-licensed Python library that keeps source passages, interpretations and human reviews in **one local SQLite file**. Two tools using the same file can see a correction on their next read. Plans that cite the old interpretation are marked stale. A [TypeScript quote checker](ts/sourced-quote-check.ts) is also included.
 
-## Try the Friday example
+## Should this mentor still get an invitation?
 
-You say **“I can meet Friday this week.”** A tool reads this as **“Fridays work for me.”** What happens if you initially accept that interpretation, make a recurring plan, then catch the mistake?
+> I may leave Beirut this year. I could still mentor the team online. I speak Arabic.
+
+A tool quotes the first sentence accurately and concludes the mentor is unavailable. A reviewer accepts the mistake. The programme drops the mentor from its roster and plans to skip the next online invitation. When the mentor corrects the record, which decisions need another look?
+
+The [example](examples/mentor.py) uses a fictional message and scripted reviews. Two tools share a temporary SQLite file. Nothing is sent to a model or an actual mentor.
 
 Run this with Git and Python 3.10 or newer on macOS or Linux. See [installation instructions](INSTALL.md) for Windows, development and pinning a dependency.
 
@@ -18,20 +22,22 @@ cd sourced-core
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install .
-python examples/friday.py
+python examples/mentor.py
 ```
 
-The [example](examples/friday.py) uses two connections to a temporary database. It simulates a guess and a review without calling a model or touching your calendar.
+The final five lines show what the roster tool reads after the correction.
 
 ```text
-Source: I can meet Friday this week.
-Unreviewed guess: Fridays work for me
-Plan before correction: Book Fridays
-Current claim: This Friday only
-Stale plan: Book Fridays
+Correction: Open to mentoring online
+Stale (direct): Remove from mentor pool
+Stale (indirect): Skip remote invitation
+Unchanged: Speaks Arabic
+Still current (unlinked copy): Remove from mentor pool
 ```
 
-The plan drops out of `list_claims()` and remains visible in `stale_claims()`. Apps must record dependencies with `cites` and check the record before acting. The local file does not sync across devices. [Hosted Sourced](https://sourced.adab.studio) is a separate service.
+**Why does the same instruction appear twice?** One copy cites the mistaken interpretation. Its dependent plan also becomes stale. A second copy only links to the source quotation, so it remains current even though it is wrong. The independent language claim remains current too.
+
+Applications must record dependencies with `cites` and check the record before acting. Stale claims drop out of `list_claims()` and remain visible in `stale_claims()`. The library cannot undo an action already taken. [Hosted Sourced](https://sourced.adab.studio) is a separate service.
 
 ---
 

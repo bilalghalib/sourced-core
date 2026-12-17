@@ -13,16 +13,16 @@ python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install .
 python -m pip show sourced-core
-python examples/friday.py
+python examples/mentor.py
 ```
 
 On Windows with PowerShell, use `py -m venv .venv` and
 `.venv\Scripts\Activate.ps1` for the two environment steps.
 
-The [Friday example](examples/friday.py) uses a temporary SQLite file and
-fictional data. It runs locally without a model or API key. After the
-correction, the current claim should be `This Friday only` and the stale
-plan should be `Book Fridays`.
+The [mentor example](examples/mentor.py) uses a fictional message and two
+connections to a temporary SQLite file. It runs locally without a model or
+API key. A correction marks two linked decisions stale. An unrelated fact
+and a copy missing the dependency link both remain current.
 
 ## Use in another project
 
