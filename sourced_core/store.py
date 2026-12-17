@@ -91,6 +91,9 @@ WHEN EXISTS (SELECT 1 FROM reviews WHERE claim = OLD.id)
 BEGIN SELECT RAISE(ABORT, 'A reviewed claim cannot be removed.'); END;
 """
 
+RECORD_FORMAT = "sourced-record"
+RECORD_VERSION = 1
+
 REVIEW_SHEET_FIELDS = [
     "claim_id", "state", "match_kind", "label", "polarity", "wording", "confidence",
     "source_id", "start_sec", "end_sec", "quote_text", "diff", "speaker_standing", "decision", "corrected_value",
@@ -724,6 +727,141 @@ class Store:
                 continue
             out.append(se)
         return out
+
+    # ── One record, one file: the portable shape shared with the JavaScript library ──
+
+    def export_record(self) -> dict:
+        """The whole record as plain data (`sourced-record` version 1), ready for `json.dumps`.
+
+        The JavaScript library (`js/`) reads and writes the same shape, so a record can move between a
+        browser and this file. Character positions count whole characters (code points), as Python does.
+        """
+        def rows(sql: str) -> list[sqlite3.Row]:
+            return self.conn.execute(sql).fetchall()
+
+        return {
+            "format": RECORD_FORMAT,
+            "version": RECORD_VERSION,
+            "exported_at": utc_now_iso(),
+            "sources": [
+                {"id": r["id"], "sha256": r["sha256"], "kind": r["kind"], "text": r["text"], "origin": r["origin"],
+                 "timings": json.loads(r["timings_json"] or "[]"), "messages": json.loads(r["messages_json"] or "[]"),
+                 "saved_by": r["saved_by"]}
+                for r in rows("SELECT * FROM sources ORDER BY rowid ASC")
+            ],
+            "quotes": [
+                {"id": r["id"], "source": r["source"], "start_char": r["start_char"], "end_char": r["end_char"],
+                 "text": r["text"], "before": r["before_text"], "after": r["after_text"], "start_sec": r["start_sec"],
+                 "end_sec": r["end_sec"], "message_id": r["message_id"], "match_kind": r["match_kind"], "diff": r["diff"]}
+                for r in rows("SELECT * FROM quotes ORDER BY rowid ASC")
+            ],
+            "claims": [
+                {"id": r["id"], "label": r["label"], "polarity": r["polarity"], "quotes": json.loads(r["quotes_json"] or "[]"),
+                 "wording": r["wording"], "cites": json.loads(r["cites_json"] or "[]"), "unanticipated": bool(r["unanticipated"]),
+                 "confidence": r["confidence"], "reason": r["reason"], "judge": r["judge"], "made_at": r["made_at"],
+                 "after_review_seq": r["after_review_seq"]}
+                for r in rows("SELECT * FROM claims ORDER BY rowid ASC")
+            ],
+            "reviews": [
+                {"seq": r["seq"], "id": r["id"], "claim": r["claim"], "who": r["who"], "role": r["role"],
+                 "decision": r["decision"], "corrected_value": r["corrected_value"], "when": r["made_at"], "device": r["device"]}
+                for r in rows("SELECT * FROM reviews ORDER BY seq ASC")
+            ],
+            "uses": [
+                {"seq": r["seq"], "id": r["id"], "claim": r["claim"], "scope": r["scope"], "who": r["who"],
+                 "when": r["made_at"], "withdrawn_when": r["withdrawn_at"], "after_review_seq": r["after_review_seq"]}
+                for r in rows("SELECT * FROM uses ORDER BY seq ASC")
+            ],
+            "encounters": [
+                {"seq": r["seq"], "id": r["id"], "who": r["who"], "app": r["app"], "thing": r["thing"],
+                 "thing_is": r["thing_is"], "maker": r["maker"], "beside": r["beside"], "axis": r["axis"],
+                 "axis_author": r["axis_author"], "act": r["act"], "when": r["made_at"]}
+                for r in rows("SELECT * FROM encounters ORDER BY seq ASC")
+            ],
+        }
+
+    def import_record(self, data: dict) -> dict[str, int]:
+        """Load an exported record into this store, which must be empty. All of it is loaded, or none.
+
+        Every row is checked on the way in (a source's hash, a quote's source, a claim's quotes and cites,
+        a review's claim and decision), so a hand-edited file cannot slip in a review of nothing. Merging
+        two records that both hold reviews is a different job and is not done here.
+        """
+        if not isinstance(data, dict) or data.get("format") != RECORD_FORMAT:
+            raise ValueError(f"Not a {RECORD_FORMAT} file.")
+        if data.get("version") != RECORD_VERSION:
+            raise ValueError(f"Unknown {RECORD_FORMAT} version {data.get('version')!r}; this library reads version {RECORD_VERSION}.")
+        with self._writing():
+            for table in ("sources", "quotes", "claims", "reviews", "uses", "encounters"):
+                if self.conn.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone():
+                    raise ValueError("import_record needs an empty record: this one already holds rows.")
+            for s in data.get("sources", []):
+                src = Source(id=s["id"], sha256=s.get("sha256", ""), kind=s.get("kind", "text"), text=s["text"],
+                             origin=s.get("origin", ""), timings=[WordTiming(**t) for t in s.get("timings", [])],
+                             messages=[MessageItem(**m) for m in s.get("messages", [])])
+                self.conn.execute(
+                    "INSERT INTO sources (id, sha256, kind, text, origin, timings_json, messages_json, saved_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (src.id, src.sha256, src.kind, src.text, src.origin, json.dumps([t.model_dump() for t in src.timings]),
+                     json.dumps([m.model_dump() for m in src.messages]), s.get("saved_by", "")),
+                )
+            for q in data.get("quotes", []):
+                quote = Quote(**q)
+                if self.conn.execute("SELECT 1 FROM sources WHERE id = ?", (quote.source,)).fetchone() is None:
+                    raise ValueError(f"Quote {quote.id!r} names unknown source {quote.source!r}.")
+                self.conn.execute(
+                    """INSERT INTO quotes (id, source, start_char, end_char, text, before_text, after_text, start_sec, end_sec, message_id, match_kind, diff)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (quote.id, quote.source, quote.start_char, quote.end_char, quote.text, quote.before, quote.after,
+                     quote.start_sec, quote.end_sec, quote.message_id, quote.match_kind, quote.diff),
+                )
+            for c in data.get("claims", []):
+                after = c.get("after_review_seq")
+                claim = Claim(**{k: v for k, v in c.items() if k != "after_review_seq"})
+                for qid in claim.quotes:
+                    if self.get_quote(qid) is None:
+                        raise ValueError(f"Claim {claim.id!r} names unknown quote {qid!r}.")
+                self.conn.execute(
+                    """INSERT INTO claims (id, label, polarity, quotes_json, wording, cites_json, unanticipated, confidence, reason, judge, made_at, after_review_seq)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (claim.id, claim.label, claim.polarity, json.dumps(claim.quotes), claim.wording, json.dumps(claim.cites),
+                     int(claim.unanticipated), claim.confidence, claim.reason, claim.judge, claim.made_at,
+                     after if isinstance(after, int) else None),
+                )
+            for c in data.get("claims", []):
+                for cid in c.get("cites", []):
+                    if self.get_claim(cid) is None:
+                        raise ValueError(f"Claim {c['id']!r} cites unknown claim {cid!r}.")
+            last_seq = 0
+            for r in data.get("reviews", []):
+                rev = Review(id=r["id"], claim=r["claim"], who=r["who"], role=r["role"], decision=r["decision"],
+                             corrected_value=r.get("corrected_value"), when=r["when"], device=r.get("device", ""))
+                if self.get_claim(rev.claim) is None:
+                    raise ValueError(f"Review {rev.id!r} names unknown claim {rev.claim!r}.")
+                seq = r.get("seq")
+                if not isinstance(seq, int) or seq <= last_seq:
+                    raise ValueError("Reviews must carry rising whole-number seq values.")
+                last_seq = seq
+                self.conn.execute(
+                    "INSERT INTO reviews (seq, id, claim, who, role, decision, corrected_value, made_at, device) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (seq, rev.id, rev.claim, rev.who, rev.role, rev.decision, rev.corrected_value, rev.when, rev.device),
+                )
+            for u in data.get("uses", []):
+                use = Use(id=u["id"], claim=u["claim"], scope=u["scope"], who=u["who"], when=u["when"], withdrawn_when=u.get("withdrawn_when"))
+                if self.get_claim(use.claim) is None:
+                    raise ValueError(f"Use {use.id!r} names unknown claim {use.claim!r}.")
+                after = u.get("after_review_seq")
+                self.conn.execute(
+                    "INSERT INTO uses (id, claim, scope, who, made_at, withdrawn_at, after_review_seq) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (use.id, use.claim, use.scope, use.who, use.when, use.withdrawn_when, after if isinstance(after, int) else None),
+                )
+            for e in data.get("encounters", []):
+                enc = Encounter(**{k: v for k, v in e.items() if k != "seq"})
+                self.conn.execute(
+                    """INSERT INTO encounters (id, who, app, thing, thing_is, maker, beside, axis, axis_author, act, made_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (enc.id, enc.who, enc.app, enc.thing, enc.thing_is, enc.maker, enc.beside, enc.axis, enc.axis_author, enc.act, enc.when),
+                )
+        return {k: len(data.get(k, [])) for k in ("sources", "quotes", "claims", "reviews", "uses", "encounters")}
 
     # ── IRIS + Prompt 3: "Say it aloud" humble mirror ──
 
