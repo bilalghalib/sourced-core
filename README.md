@@ -2,9 +2,11 @@
 
 **Keep exact words. Make aims explicit. Let humans confirm or redirect. Drop stale plans automatically.**
 
+Made by [Bilal Ghalib](https://bilalghalib.com) at [Adab Studio](https://adab.studio). Contact: [bg@bilalghalib.com](mailto:bg@bilalghalib.com).
+
 `sourced-core` is a small (~1,050-line), zero-server, MIT-licensed Python library backed by **one SQLite file** (plus a ~220-line zero-dependency TypeScript quote-check twin). Two tools on the same computer can open one `sourced.db` file—directly or via `sourced-core mcp`—so a correction you make in one tool immediately updates the next and invalidates downstream plans built on the old guess.
 
-For cross-device/cloud sharing, OAuth capability grants, pairwise IDs, and per-read access receipts, use hosted Sourced at **sourcedstudio.com**.
+For cross-device/cloud sharing, OAuth capability grants, pairwise IDs, and per-read access receipts, use hosted Sourced at **[sourced.adab.studio](https://sourced.adab.studio)**.
 
 ---
 
