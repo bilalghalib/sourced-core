@@ -1,4 +1,4 @@
-"""The playground page carries a copy of the TypeScript quote check; it must not drift from the source file."""
+"""The playground page and the built JavaScript files are generated from ts/ and js/src/; they must not drift."""
 
 import shutil
 import subprocess
@@ -23,9 +23,10 @@ def _node_can_strip_types() -> bool:
 def test_playground_page_has_no_network_references():
     page = (ROOT / "playground" / "index.html").read_text(encoding="utf-8")
     assert "<script src" not in page and "<link" not in page and "fetch(" not in page and "XMLHttpRequest" not in page
+    assert "sendBeacon" not in page and "WebSocket" not in page and "<img" not in page and "<iframe" not in page
 
 
 @pytest.mark.skipif(not _node_can_strip_types(), reason="needs Node 22.13 or newer")
-def test_playground_quote_check_matches_the_typescript_file():
-    done = subprocess.run(["node", "playground/build.mjs", "--check"], cwd=ROOT, capture_output=True, text=True)
+def test_built_files_match_their_sources():
+    done = subprocess.run(["node", "js/build.mjs", "--check"], cwd=ROOT, capture_output=True, text=True)
     assert done.returncode == 0, done.stderr

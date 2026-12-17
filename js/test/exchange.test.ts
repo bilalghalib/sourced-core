@@ -1,0 +1,118 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { decodeMessage, encodeMessage, makeAsk, makeOffer, makeRelease, receiveRelease, releaseMatchesOffer } from "../src/sourced-exchange.ts";
+import type { Offer, Release } from "../src/sourced-exchange.ts";
+import { SourcedError, SourcedRecord } from "../src/sourced-record.ts";
+
+function amal(): SourcedRecord {
+  const r = new SourcedRecord();
+  r.addSource({ id: "note", text: "I know how to graft apple trees. قَالَ الْمُعَلِّمُ إِنَّ الصَّبْرَ مِفْتَاحُ الْفَرَجِ." });
+  const q = r.cutQuote("note", "I know how to graft apple trees.").quotes[0];
+  r.addClaim({ id: "graft", label: "skill.grafting", quotes: [q.id], wording: "Can teach apple grafting" });
+  return r;
+}
+
+test("nothing is offered until the person has said yes and said it may be shared", () => {
+  const a = amal();
+  assert.throws(() => makeOffer(a, "graft", "Amal"), /said yes/);
+  a.review("graft", "Amal", "person", "confirmed");
+  assert.throws(() => makeOffer(a, "graft", "Amal"), /private/);
+  a.setUse("graft", "project", "Amal");
+  const { offer } = makeOffer(a, "graft", "Amal");
+  assert.equal(offer.label, "skill.grafting");
+});
+
+test("an offer carries the label and none of the words", () => {
+  const a = amal();
+  a.review("graft", "Amal", "person", "confirmed");
+  a.setUse("graft", "project", "Amal");
+  const { offer, keep } = makeOffer(a, "graft", "Amal");
+  const sent = JSON.stringify(offer) + encodeMessage(offer);
+  for (const hidden of ["apple", "graft apple", "Can teach", keep.salt, "note"]) assert.ok(!sent.includes(hidden), hidden);
+  assert.deepEqual(Object.keys(offer).sort(), ["fingerprint", "from", "id", "kind", "label", "made_at", "v"]);
+  // two offers of the same claim do not share a fingerprint, so they cannot be linked by it
+  assert.notEqual(makeOffer(a, "graft", "Amal").offer.fingerprint, offer.fingerprint);
+});
+
+test("both say yes: offer, ask, release, and the receiver has met it but does not know it", () => {
+  const a = amal();
+  a.review("graft", "Amal", "person", "confirmed");
+  a.setUse("graft", "project", "Amal");
+  const b = new SourcedRecord();
+  const { offer, keep } = makeOffer(a, "graft", "Amal");
+
+  const offerAtB = decodeMessage(encodeMessage(offer)) as Offer;
+  const ask = makeAsk(offerAtB, "Bilal");
+  const release = makeRelease(a, offer, keep, decodeMessage(encodeMessage(ask)) as any);
+  const releaseAtB = decodeMessage(encodeMessage(release)) as Release;
+
+  assert.ok(releaseMatchesOffer(offerAtB, releaseAtB));
+  assert.equal(releaseAtB.card.wording, "Can teach apple grafting");
+  assert.equal(releaseAtB.card.quotes[0].text, "I know how to graft apple trees.");
+  const met = receiveRelease(b, offerAtB, releaseAtB, "Bilal");
+  assert.equal(met.encounter.thing_is, "representation");
+  assert.equal(met.encounter.maker, "Amal");
+  assert.equal(b.listClaims({ includeGuessed: true }).length, 0); // met is not known
+  assert.equal(b.allClaims().length, 0);
+  receiveRelease(b, offerAtB, releaseAtB, "Bilal");
+  assert.equal(b.listEncounters({ includeFaded: true }).length, 1); // taking it in twice is one meeting
+});
+
+test("a claim taken back, rejected or changed after the offer is not released", () => {
+  for (const change of [
+    (a: SourcedRecord) => a.withdrawUse("graft", "Amal"),
+    (a: SourcedRecord) => a.review("graft", "Amal", "person", "not_true"),
+    (a: SourcedRecord) => a.review("graft", "Amal", "person", "corrected", "Can teach pear grafting"),
+    (a: SourcedRecord) => a.setUse("graft", "private", "Amal"),
+    (a: SourcedRecord) => a.addSource({ id: "note", text: "I never grafted anything." }),
+  ]) {
+    const a = amal();
+    a.review("graft", "Amal", "person", "confirmed");
+    a.setUse("graft", "project", "Amal");
+    const { offer, keep } = makeOffer(a, "graft", "Amal");
+    const ask = makeAsk(offer, "Bilal");
+    change(a);
+    assert.throws(() => makeRelease(a, offer, keep, ask), SourcedError);
+  }
+});
+
+test("a release that is not what was offered is not taken in", () => {
+  const a = amal();
+  a.review("graft", "Amal", "person", "confirmed");
+  a.setUse("graft", "project", "Amal");
+  const { offer, keep } = makeOffer(a, "graft", "Amal");
+  const release = makeRelease(a, offer, keep, makeAsk(offer, "Bilal"));
+  const b = new SourcedRecord();
+  const swapped: Release = JSON.parse(JSON.stringify(release));
+  swapped.card.wording = "Owes Bilal money";
+  assert.ok(!releaseMatchesOffer(offer, swapped));
+  assert.throws(() => receiveRelease(b, offer, swapped, "Bilal"), /not what was offered/);
+  const requoted: Release = JSON.parse(JSON.stringify(release));
+  requoted.card.quotes[0].text = "I know how to graft";
+  assert.throws(() => receiveRelease(b, offer, requoted, "Bilal"), SourcedError);
+  assert.throws(() => receiveRelease(b, offer, release, "Carla"), /someone else/);
+  assert.equal(b.listEncounters({ includeFaded: true }).length, 0);
+  assert.throws(() => makeAsk(offer, "Amal"), /your own/);
+  const other = makeOffer(a, "graft", "Amal");
+  assert.throws(() => makeRelease(a, other.offer, keep, makeAsk(other.offer, "Bilal")), SourcedError);
+});
+
+test("pasted codes are checked", () => {
+  for (const bad of ["", "hello", "sourced1.", "sourced1.!!!", "sourced1." + btoa("{}"), "sourced1." + btoa('{"v":1,"kind":"sourced-offer","id":"o","from":"A","label":"x","fingerprint":"zz"}'),
+    "sourced1." + btoa('{"v":2,"kind":"sourced-offer"}'), "sourced1." + btoa('{"v":1,"kind":"sourced-release","offer_id":"o","from":"A","to":"B","salt":"s","card":{"quotes":"x"}}')]) {
+    assert.throws(() => decodeMessage(bad), SourcedError, bad);
+  }
+  for (const id of ["__proto__", "constructor", "o_123", "o_" + "g".repeat(12), 7]) {
+    assert.throws(() => decodeMessage("sourced1." + btoa(JSON.stringify({ v: 1, kind: "sourced-ask", offer_id: id, from: "B", to: "A" }))), /names no offer/);
+    assert.throws(() => decodeMessage("sourced1." + btoa(JSON.stringify({ v: 1, kind: "sourced-offer", id, from: "A", label: "x", fingerprint: "0".repeat(64) }))), /names no offer/);
+  }
+  const a = amal();
+  a.review("graft", "Amal", "person", "confirmed");
+  a.setUse("graft", "project", "Amal");
+  const { offer } = makeOffer(a, "graft", "Amal");
+  const withExtra = { ...offer, wording: "smuggled", card: { wording: "smuggled" } };
+  const decoded = decodeMessage("sourced1." + btoa(JSON.stringify(withExtra))) as any;
+  assert.equal(decoded.wording, undefined);
+  assert.equal(decoded.card, undefined);
+  assert.deepEqual(decodeMessage("  " + encodeMessage(offer) + "\n"), offer);
+});

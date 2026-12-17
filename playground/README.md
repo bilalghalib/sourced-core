@@ -1,12 +1,20 @@
 # Playground
 
 `index.html` is one page with no dependencies and no network calls. Open it from disk, or put it on any static
-host. A person pastes a source, pastes a quote, sees the quote check (the same one as `ts/sourced-quote-check.ts`),
-writes what they take the quote to mean, and says yes to it, corrects it or takes it back. The record is kept in
-the browser's local storage under the key `sourced-playground-v1`, and can be downloaded as JSON.
+host. It runs the JavaScript library in `js/`, placed inline.
 
-It is a way to try the idea by hand. It is not the library: there is no SQLite file, no staleness of plans built
-on a claim, no apps and no sharing. For those, use the Python package.
+1. Paste a source.
+2. Paste a quote and see the quote check.
+3. Write what you take the quote to mean. It is a guess until you say yes, correct it, say it is not true, or
+   take it back. Something that rests on a claim goes out of date when the claim changes.
+4. Offer a claim to someone else. They see its topic only. They ask, you say yes, and only then do the wording
+   and the exact quote reach them. Each step is a link; what it carries sits after the `#`, which a browser does
+   not send to a server. Two people can also be played in one browser with "Add a second person".
 
-The quote check inside the page is generated from the TypeScript file. After changing that file, run
-`node playground/build.mjs` (Node 22.13 or newer). `tests/test_playground.py` fails when the page is out of date.
+Each person's record is kept in the browser's local storage (`sourced-playground:record:<name>`), in the
+`sourced-record` shape, and the downloaded file loads into Python with `Store.import_record`.
+
+What it does not do: find the right person to offer to. The links are not encrypted or signed.
+
+The library inside the page is generated. After changing `ts/` or `js/src/`, run `node js/build.mjs`.
+`node js/test/browser/playground.e2e.mjs` drives the page in a real browser (needs Playwright).

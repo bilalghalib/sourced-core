@@ -292,7 +292,7 @@ function charsAfter(text: string, units: number, count: number): string {
   return text.slice(units, i);
 }
 
-function randomHex(length: number): string {
+export function randomHex(length: number): string {
   const bytes = new Uint8Array(Math.ceil(length / 2));
   globalThis.crypto.getRandomValues(bytes);
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("").slice(0, length);

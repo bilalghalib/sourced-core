@@ -1,0 +1,14 @@
+{
+  "name": "sourced-core",
+  "private": true,
+  "description": "The Sourced record and quote check in JavaScript. Not published to npm; load the files in dist/.",
+  "license": "MIT",
+  "type": "module",
+  "main": "dist/sourced.js",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test \"test/*.test.ts\"",
+    "test:browser": "node test/browser/playground.e2e.mjs && node test/browser/embed.e2e.mjs"
+  },
+  "engines": { "node": ">=22.13" }
+}

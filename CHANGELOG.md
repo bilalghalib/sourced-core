@@ -4,6 +4,22 @@ Versions follow `0.MINOR.PATCH`. A new MINOR can change behaviour, and this file
 only fixes. Apps pin an exact tag, for example
 `sourced-core @ git+https://github.com/bilalghalib/sourced-core.git@v0.4.0`, and move up on purpose.
 
+## 0.5.0 (17 Dec 2026)
+
+Nothing an app pinned to 0.4.0 has to change.
+
+### Added
+
+- `Store.export_record()` and `Store.import_record()`: the whole record as one plain file (`sourced-record`
+  version 1). `import_record` needs an empty record and checks every row on the way in.
+- A JavaScript library in `js/` with the same record rules, for the browser. It reads and writes the same
+  record file. `tests/record_rule_cases.json` holds the rules both libraries are tested against.
+- A both-say-yes handshake between two records (`js/src/sourced-exchange.ts`): an offer carries a topic and
+  none of the words, and the words travel only after the other person asks and the first says yes.
+- `playground/index.html`: one page to try all of it, alone or as two people, with nothing sent anywhere.
+- `js/dist/sourced-embed.js`: one script tag that checks the quotes on a web page against their sources.
+- `wordpress/sourced-quotes/`: a small WordPress plugin around that script.
+
 ## 0.4.0 (15 Dec 2026)
 
 The result of a hostile review of 0.3.0. A record file made by 0.3.0 opens as it is; the new columns

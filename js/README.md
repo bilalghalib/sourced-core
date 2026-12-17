@@ -1,0 +1,77 @@
+# Sourced in JavaScript
+
+The Sourced record and quote check for the browser (and Node 22+). It keeps the same rules as the Python
+library, and the two read and write the same record file.
+
+Nothing here is on npm. Load a file from `dist/`.
+
+## In a page
+
+```html
+<script src="sourced.global.js"></script>
+<script>
+  const record = new Sourced.SourcedRecord({ storage: Sourced.browserStorage("my-record") });
+  record.addSource({ id: "chat-1", text: "I can meet Friday this week." });
+  const quote = record.cutQuote("chat-1", "I can meet Friday this week.").quotes[0];
+
+  const guess = record.addClaim({ label: "availability", quotes: [quote.id], wording: "Fridays work for me" });
+  record.listClaims();                     // [] : a guess is not something the record says
+  record.review(guess.id, "bilal", "person", "corrected", "This Friday only");
+  record.listClaims()[0].standing_wording; // "This Friday only"
+</script>
+```
+
+As a module: `import { SourcedRecord, checkQuote } from "./sourced.js"`.
+
+`browserStorage(key)` keeps the record in localStorage, which holds a few megabytes. For more, pass your own
+`{ load, save }`.
+
+## One record, two languages
+
+```js
+const data = record.exportRecord();                // plain data, "sourced-record" version 1
+const again = Sourced.SourcedRecord.fromRecord(data);
+```
+
+```python
+store.import_record(json.load(open("sourced-record.json")))   # into an empty Store
+json.dump(store.export_record(), open("sourced-record.json", "w"))
+```
+
+Positions in the file count whole characters, as Python does, so an emoji in a source does not shift a quote.
+
+## Two people
+
+`makeOffer`, `makeAsk`, `makeRelease` and `receiveRelease` are the both-say-yes handshake the playground uses.
+An offer carries a claim's label and a sealed fingerprint, and none of its words. See
+`src/sourced-exchange.ts` for what it does and does not protect.
+
+## Checking quotes on any web page
+
+```html
+<blockquote data-sourced-source="#interview">I can meet Friday this week.</blockquote>
+<div id="interview">the full text the quote is taken from</div>
+<script src="sourced-embed.js" defer></script>
+```
+
+`data-sourced-source` is `#id` for an element on the page, or the address of a page or text file. Under each
+quote the script writes what it found. `examples/embed.html` shows every outcome. For WordPress, the plugin in
+`wordpress/sourced-quotes/` wraps the same script in two shortcodes.
+
+## What is not here
+
+Judges, ingest, review sheets, the HTTP server and the say-aloud mirror are in the Python library only.
+The wording of a `near` quote's `diff` differs between the two libraries, so a near quote cut in one has a
+different id from the same quote cut in the other. Exact and same-words quotes get the same id in both.
+
+## Tests
+
+```
+node --test "js/test/*.test.ts"            # the library, the shared rule cases, the built files
+node js/build.mjs --check                  # dist/, the playground and the plugin match the sources
+node js/test/browser/playground.e2e.mjs    # the playground in a real browser (needs Playwright)
+node js/test/browser/embed.e2e.mjs         # the page script in a real browser (needs Playwright)
+pytest tests                               # Python, plus records moved to JavaScript and back
+```
+
+`tests/record_rule_cases.json` is the list of rules both libraries are held to.

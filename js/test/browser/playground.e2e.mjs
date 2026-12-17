@@ -1,0 +1,159 @@
+// Drives the playground page in a real browser. Not part of `node --test`, because it needs Playwright:
+//   node js/test/browser/playground.e2e.mjs
+// Two separate browser profiles play Amal and Bilal and pass links to each other; then one profile plays both.
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const { chromium } = createRequire(import.meta.url)("playwright");
+const page_url = pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "playground", "index.html")).href;
+const browser = await chromium.launch();
+const problems = [];
+const requests = [];
+
+async function person(context, name, url = page_url) {
+  const page = await context.newPage();
+  page.on("pageerror", (e) => problems.push(`${name}: ${e}`));
+  page.on("console", (m) => { if (m.type() === "error") problems.push(`${name}: ${m.text()}`); });
+  page.on("request", (r) => { if (!r.url().startsWith("file:") && !r.url().startsWith("blob:")) requests.push(r.url()); });
+  await page.goto(url);
+  if (await page.isVisible("#who-start")) {
+    await page.fill("#who-name", name);
+    await page.click("#who-start button");
+  }
+  return page;
+}
+
+async function keepClaim(page, source, quote, wording, topic) {
+  if (await page.isVisible("#source-new")) await page.click("#source-new");
+  await page.fill("#source-title", "Notes");
+  await page.fill("#source-text", source);
+  await page.click("#source-form button[type=submit]");
+  await page.fill("#quote-text", quote);
+  await page.click("#quote-form button[type=submit]");
+  await page.fill("#claim-wording", wording);
+  await page.fill("#claim-topic", topic);
+  await page.click("#result form button[type=submit]");
+}
+
+const linkIn = (page, selector) => page.locator(`${selector} .linkbox input`).last().inputValue();
+
+// ---- two browsers, links carried by hand ----
+const amalBrowser = await browser.newContext({ viewport: { width: 420, height: 900 } });
+const bilalBrowser = await browser.newContext({ viewport: { width: 1100, height: 900 } });
+const amal = await person(amalBrowser, "Amal");
+
+await keepClaim(amal, "Week 3 lecture. Consent must be freely given, specific, informed and unambiguous. Next week: data transfers.",
+  "consent must be freely given, specific, informed and unambiguous", "The four tests for valid consent", "consent");
+assert.equal(await amal.textContent("#record .tag"), "A guess, not reviewed");
+assert.equal(await amal.locator('#record button:has-text("Offer this to someone")').count(), 0, "a guess cannot be offered");
+await amal.click('#record button:has-text("Yes, that is right")');
+await amal.click('#record button:has-text("Offer this to someone")');
+const offerLink = await linkIn(amal, "#others [data-offer]");
+assert.match(offerLink, /#sourced1\./);
+const offerPayload = Buffer.from(offerLink.split("#sourced1.")[1], "base64url").toString("utf8");
+for (const hidden of ["freely", "four tests", "Week 3", "lecture"]) assert.ok(!offerPayload.includes(hidden), `the offer link must not carry "${hidden}"`);
+assert.ok(offerPayload.includes("consent") && offerPayload.includes("Amal"));
+
+const bilal = await person(bilalBrowser, "Bilal", offerLink);
+assert.equal(await bilal.evaluate(() => location.hash), "", "the link's message is cleared from the address bar");
+assert.match(await bilal.textContent("#others [data-seen] .wording"), /Amal has something about: consent/);
+assert.ok(!(await bilal.textContent("body")).includes("freely given"), "no words before both say yes");
+await bilal.click('#others button:has-text("Ask to see it")');
+const askLink = await linkIn(bilal, "#others [data-seen]");
+
+await amal.fill("#code-text", askLink);
+await amal.click("#code-form button");
+assert.match(await amal.textContent("#others [data-offer]"), /Bilal asks to see this/);
+await amal.click('#others button:has-text("Yes, share it with Bilal")');
+const releaseLink = await linkIn(amal, "#others [data-offer]");
+
+await bilal.goto("about:blank");
+await bilal.goto(releaseLink);
+const got = await bilal.textContent("#others [data-seen]");
+assert.match(got, /The four tests for valid consent/);
+assert.match(got, /Consent must be freely given, specific, informed and unambiguous/);
+assert.match(got, /does not say that you know it/);
+assert.equal(await bilal.isVisible("#record-section"), false, "what Bilal met is not in Bilal's record as a claim");
+const bilalRecord = await bilal.evaluate(() => JSON.parse(localStorage.getItem("sourced-playground:record:Bilal")));
+assert.equal(bilalRecord.claims.length, 0);
+assert.equal(bilalRecord.encounters.length, 1);
+assert.equal(bilalRecord.encounters[0].thing_is, "representation");
+
+// A stranger who gets hold of the last link cannot take it in as someone else.
+const carla = await person(await browser.newContext(), "Carla", releaseLink);
+assert.match(await carla.textContent("#notice"), /shared with Bilal/);
+assert.ok(!(await carla.textContent("#others")).includes("four tests"));
+
+// A damaged link says so and changes nothing.
+await bilal.fill("#code-text", releaseLink.slice(0, -40));
+await bilal.click("#code-form button");
+assert.match(await bilal.textContent("#notice"), /damaged|not a Sourced/);
+
+// ---- taking it back stops the second yes ----
+await keepClaim(amal, "My number is on the class list. Please do not pass it on.", "Please do not pass it on.", "Does not want her number shared", "contact");
+await amal.click('#record [data-claim]:first-child button:has-text("Yes, that is right")');
+await amal.click('#record [data-claim]:first-child button:has-text("Offer this to someone")');
+const offer2 = await linkIn(amal, "#others [data-offer]:first-of-type");
+await bilal.goto("about:blank");
+await bilal.goto(offer2);
+await bilal.click('#others button:has-text("Ask to see it")');
+await amal.fill("#code-text", await linkIn(bilal, "#others [data-seen]:first-of-type"));
+await amal.click("#code-form button");
+await amal.click('#record [data-claim]:first-child button:has-text("Take it back")');
+assert.equal(await amal.textContent("#record [data-claim]:first-child .tag"), "Taken back");
+await amal.click('#others button:has-text("Yes, share it with Bilal")');
+assert.match(await amal.textContent("#notice"), /taken back/);
+assert.equal(await amal.locator('#others [data-offer]:first-of-type :text("You said yes to Bilal")').count(), 0);
+
+// ---- a correction makes what rests on it go out of date ----
+await amal.click('#record [data-claim]:last-child button:has-text("Add something that rests on this")');
+await amal.fill('#record [data-claim]:last-child input[aria-label="Something that rests on this"]', "Use these four tests in the essay");
+await amal.click('#record [data-claim]:last-child button:has-text("Keep it")');
+const consent = '#record [data-claim]:has(.topic:text-is("About: consent"))';
+await amal.click(`${consent} button:has-text("Correct the wording")`);
+await amal.fill(`${consent} input[aria-label="Corrected wording"]`, "Four tests, all of which must hold");
+await amal.click(`${consent} button:has-text("Keep the correction")`);
+assert.equal(await amal.textContent('#record [data-claim]:has(.topic:text-is("About: plan")) .tag'), "Out of date: what it rests on changed");
+assert.equal(await amal.textContent(`${consent} .wording`), "Four tests, all of which must hold");
+
+// ---- the record survives a reload, and the downloaded file is a sourced-record ----
+await amal.reload();
+assert.equal(await amal.locator("#record [data-claim]").count(), 3);
+const exported = await amal.evaluate(() => JSON.parse(localStorage.getItem("sourced-playground:record:Amal")));
+assert.equal(exported.format, "sourced-record");
+assert.equal(exported.reviews.length, 4);
+
+// ---- one browser, two people, no links ----
+const shared = await browser.newContext();
+const one = await person(shared, "Noor");
+await keepClaim(one, "I know how to graft apple trees.", "I know how to graft apple trees.", "Can teach apple grafting", "grafting");
+await one.click('#record button:has-text("Yes, that is right")');
+await one.click('#record button:has-text("Offer this to someone")');
+await one.click("#who-add");
+await one.fill("#who-name", "Sami");
+await one.click("#who-start button");
+assert.equal(await one.isVisible("#record-section"), false, "the second person starts with an empty record");
+assert.match(await one.textContent("#others"), /Noor has something about: grafting/);
+await one.click('#others button:has-text("Ask to see it")');
+await one.selectOption("#who-select", "Noor");
+await one.click('#others button:has-text("Yes, share it with Sami")');
+await one.selectOption("#who-select", "Sami");
+assert.match(await one.textContent("#others"), /Can teach apple grafting/);
+
+// ---- pasted markup stays text ----
+await keepClaim(one, '<img src=x onerror="document.title=1"> <b>bold</b> words here', "words here", "<script>document.title=2<\/script>", "<i>x</i>");
+assert.equal(await one.evaluate(() => document.querySelectorAll("#app img, #app b, #app i, #app script").length), 0);
+assert.equal(await one.title(), "Sourced playground");
+
+await amal.screenshot({ path: process.env.SHOT_DIR ? join(process.env.SHOT_DIR, "playground-amal.png") : "/tmp/playground-amal.png", fullPage: true });
+await bilal.goto("about:blank");
+await bilal.goto(releaseLink.split("#")[0]);
+await bilal.screenshot({ path: process.env.SHOT_DIR ? join(process.env.SHOT_DIR, "playground-bilal.png") : "/tmp/playground-bilal.png", fullPage: true });
+for (const p of [amal, bilal, one]) assert.equal(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, "no sideways scroll");
+
+assert.deepEqual(requests, [], "the page makes no network requests");
+assert.deepEqual(problems, [], "no errors in the page");
+await browser.close();
+console.log("playground: all checks passed");
