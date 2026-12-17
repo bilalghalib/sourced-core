@@ -1,22 +1,49 @@
 # Installing sourced-core
 
-There is one way for another repo to depend on this library. Put this line in its dependency file
-(`requirements.txt`, or the `dependencies` list in `pyproject.toml`):
+## Try it from a public checkout
 
-```
-sourced-core @ git+https://github.com/bilalghalib/sourced.git@sourced-core-v0.3.0#subdirectory=packages/sourced-core
-```
-
-For local work, install this checkout in editable mode so changes here show up at once:
+Use Git and Python 3.10 or newer. These commands run in a macOS or Linux shell.
+If you already cloned this repository, start at the virtual environment step
+from the repository root.
 
 ```bash
-python3 -m pip install -e ~/Projects/scripts/Sourced/packages/sourced-core
+git clone https://github.com/bilalghalib/sourced-core.git
+cd sourced-core
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install .
+python -m pip show sourced-core
+python examples/friday.py
 ```
 
-Do not copy `sourced_core/` files into another repo, and do not add this folder to `sys.path`.
+On Windows with PowerShell, use `py -m venv .venv` and
+`.venv\Scripts\Activate.ps1` for the two environment steps.
 
-- Python 3.10 or newer.
-- `rapidfuzz` comes with the install and makes near-match quote checks fastest. Without it the library still
-  works and returns the same results from a slower built-in path.
-- Optional local judges: add `[local]` after the package name (`sourced-core[local] @ git+...`).
-- Check the installed version: `python3 -m pip show sourced-core` should report `0.3.0`.
+The [Friday example](examples/friday.py) uses a temporary SQLite file and
+fictional data. It runs locally without a model or API key. After the
+correction, the current claim should be `This Friday only` and the stale
+plan should be `Book Fridays`.
+
+## Use in another project
+
+To install a specific revision, add this line to `requirements.txt`.
+It pins a public commit of version 0.4.0. The checkout above follows the
+default branch and may be newer.
+
+```text
+sourced-core @ git+https://github.com/bilalghalib/sourced-core.git@22baf78cd906b991757c090905724e9b9af4f4bc
+```
+
+Install with `python -m pip install -r requirements.txt`. The same dependency
+works as a quoted string in the `dependencies` list of `pyproject.toml`.
+For optional local judges, use `sourced-core[local]` in place of `sourced-core`.
+
+## Work on the library
+
+From the repository root with the virtual environment active, install the
+editable package and test dependencies.
+
+```bash
+python -m pip install -e ".[test]"
+python -m pytest -q tests
+```

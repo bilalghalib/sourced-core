@@ -4,41 +4,34 @@
 
 Made by [Bilal Ghalib](https://bilalghalib.com) at [Adab Studio](https://adab.studio). Contact: [bg@bilalghalib.com](mailto:bg@bilalghalib.com).
 
-`sourced-core` is a small (~1,050-line), zero-server, MIT-licensed Python library backed by **one SQLite file** (plus a ~220-line zero-dependency TypeScript quote-check twin). Two tools on the same computer can open one `sourced.db` file—directly or via `sourced-core mcp`—so a correction you make in one tool immediately updates the next and invalidates downstream plans built on the old guess.
+`sourced-core` is an MIT-licensed Python library that keeps source passages, interpretations and human reviews in **one local SQLite file**. Two tools using the same file can see a correction on their next read. Plans that cite the old interpretation are marked stale. A [TypeScript quote checker](ts/sourced-quote-check.ts) is also included.
 
-For cross-device/cloud sharing, OAuth capability grants, pairwise IDs, and per-read access receipts, use hosted Sourced at **[sourced.adab.studio](https://sourced.adab.studio)**.
+## Try the Friday example
 
----
+You say **“I can meet Friday this week.”** A tool reads this as **“Fridays work for me.”** What happens if you initially accept that interpretation, make a recurring plan, then catch the mistake?
 
-## Before vs. After (The "Friday Mistake")
+Run this with Git and Python 3.10 or newer on macOS or Linux. See [installation instructions](INSTALL.md) for Windows, development and pinning a dependency.
 
-You say in Tool A: **`"I can meet Friday this week."`**
-A background pass guesses **`"Fridays work for me"`** and drafts a recurring plan **`"Book Fridays"`**.
-
-```python
-from sourced_core import Claim, Source, Store
-
-store = Store("./record.db")
-src = store.add_source(Source(id="chat-1", kind="chat", text="I can meet Friday this week."))
-quote = store.cut_quote("chat-1", "I can meet Friday this week.").quotes[0]
-
-guess = store.add_claim(Claim(label="availability", quotes=[quote.id], wording="Fridays work for me", judge="llm"))
-
-# 1. Unreviewed guesses stay quarantined: default reads are empty, and public/project sharing is refused
-assert store.list_claims() == []
-# store.set_use(guess.id, "public", who="app")  # -> ValueError: unreviewed guess cannot leave private scope
-
-# 2. You correct it once -> "This Friday only"
-store.review(guess.id, who="bilal", role="person", decision="confirmed")
-plan = store.add_claim(Claim(label="plan.calendar", wording="Book Fridays", cites=[guess.id]))
-store.review(plan.id, who="bilal", role="person", decision="confirmed")
-
-store.review(guess.id, who="bilal", role="person", decision="corrected", corrected_value="This Friday only")
-
-# 3. Tool B reads tomorrow: sees "This Friday only" + exact quote, and "Book Fridays" automatically drops out as stale!
-assert [c.standing_wording for c in store.list_claims()] == ["This Friday only"]
-assert [c.standing_wording for c in store.stale_claims()] == ["Book Fridays"]
+```bash
+git clone https://github.com/bilalghalib/sourced-core.git
+cd sourced-core
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install .
+python examples/friday.py
 ```
+
+The [example](examples/friday.py) uses two connections to a temporary database. It simulates a guess and a review without calling a model or touching your calendar.
+
+```text
+Source: I can meet Friday this week.
+Unreviewed guess: Fridays work for me
+Plan before correction: Book Fridays
+Current claim: This Friday only
+Stale plan: Book Fridays
+```
+
+The plan drops out of `list_claims()` and remains visible in `stale_claims()`. Apps must record dependencies with `cites` and check the record before acting. The local file does not sync across devices. [Hosted Sourced](https://sourced.adab.studio) is a separate service.
 
 ---
 
@@ -59,7 +52,7 @@ Do **not** adopt `sourced-core` if a simpler single-app tool already fits your j
 ## Two Parsimonious Layers ("Ledger + Step")
 
 1. **Layer 1 — The Ledger (`Store` + `Frame`):**
-   - **5 SQLite tables:** `sources`, `quotes`, `claims`, `reviews`, `uses`.
+   - **SQLite tables** include `sources`, `quotes`, `claims`, `reviews`, `uses` and `encounters`.
    - **Quote cutter (`check_quote`):** `exact`, `normalised` (100% identical word sequence), `stitched` (`...` split into 2+ quotes), `near` (flagged with inline word diff `[-do not -> +don't+]`), `not_found` (refused).
    - **Three-way alignment:** `Frame(author, aim, default_move, labels)` makes the prompt author's aim explicit; `Claim.unanticipated=True` records corpus surprises (*"something else emerged"* in bulk VIA journals); `Review(decision="wrong_goal")` lets a participant redirect the aim itself.
    - *Bulk research projects (`Transcript Explorer`, `Erowid / VIA`) use Layer 1 and stop.*
@@ -144,16 +137,17 @@ explanation = step(frame, [], moves, person_redirect_move="answer")
 
 `allowed_redirects` holds the move names a person can choose instead of the default. An empty list permits none. With an explicit list, `step()` raises `ValueError` for a disallowed or unavailable redirect so the app can explain the options. Legacy frames that omit the field accept available moves and fall back to the saved aim or default when the host lacks the requested move.
 
-The walkthrough command and redirect enforcement require version **0.3.0**. Version 0.2.0 ignores the YAML field. See [INSTALL.md](INSTALL.md) for the one way to install it.
+The walkthrough command and redirect enforcement require version **0.3.0 or newer**. Version 0.2.0 ignores the YAML field. See [INSTALL.md](INSTALL.md) for installation instructions.
 
 ## Re-importing a source
 
 Saving changed text under an existing source id (`add_source`, or any ingest command run again) is a new revision of that source. Quotes whose exact words are still there keep their id and move to where the words now sit. A quote whose words are gone keeps its record of what was said, but every claim resting on it reads as `stale`: it leaves `list_claims()`, shows up in `stale_claims()`, and cannot leave private scope. Cut a new quote from the new text and review it, or save the earlier text again, to make it stand.
 
-## Install & Benchmark Judges (`sourced-core try`)
+## Benchmark Judges (`sourced-core try`)
+
+After [installation](INSTALL.md), run this from the repository root in the active virtual environment.
 
 ```bash
-python3 -m pip install -e ~/Projects/scripts/Sourced/packages/sourced-core   # other repos: see INSTALL.md
 sourced-core try --gold examples/eval_traps.jsonl --judges keyword
 ```
 
