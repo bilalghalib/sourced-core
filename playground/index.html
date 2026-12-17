@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sourced playground</title>
-<meta name="description" content="Paste a text, paste a quote, and see whether the quote is really in the text. Everything stays in this browser.">
+<meta name="description" content="Paste a text, paste a quote, and see whether the quote is really in the text. Review exactly what a share link will carry.">
 <style>
   :root {
     --bg: #fbfaf7; --card: #ffffff; --ink: #1d1c1a; --soft: #5e5b55; --line: #dedad2;
@@ -79,7 +79,7 @@
 <main>
   <h1>Sourced playground</h1>
   <p>Sourced keeps four things apart: what someone really said, what was made of it, who said yes to that, and what has to be looked at again when someone changes their mind. Watch it happen with one message, then try it with your own text, alone or with someone else.</p>
-  <p class="soft small">Everything you put here stays in this browser, in its local storage. The page sends nothing anywhere and works offline once it has loaded. It runs the JavaScript version of <a href="https://github.com/bilalghalib/sourced-core">sourced-core</a>, which keeps the same rules as the Python library, and the record you download here opens there.</p>
+  <p class="soft small">Your record is saved in this browser. Anyone using this browser profile can switch between names and read the records. Use made-up examples. The page works offline once loaded. It runs the JavaScript version of <a href="https://github.com/bilalghalib/sourced-core">sourced-core</a>, which keeps the same rules as the Python library, and the record you download here opens there.</p>
 
   <form class="bar" id="who-start" hidden>
     <label for="who-name" style="margin:0">Your name here</label>
@@ -104,7 +104,7 @@
 
   <section aria-labelledby="h-question" id="question-section">
     <h2 id="h-question">Find your people: start from a question</h2>
-    <p class="soft small">This part is the Find Your People demonstration: people meet through what they have each written, and nobody's words are read or passed on without their yes. Everyone who answers the same question has something on the same topic. So the question is where people find each other, and nobody has to read anyone's answer to match them.</p>
+    <p class="soft small">In this Find Your People demonstration, you can list your name beside a question. The board link carries the question and names of volunteers. You choose later whether to share your answer with someone who asks.</p>
     <div id="question"></div>
   </section>
 
@@ -149,7 +149,7 @@
 
   <section aria-labelledby="h-others">
     <h2 id="h-others"><span class="step">4</span>With someone else</h2>
-    <p class="soft small">Offer one thing from your record. The other person sees only its topic. If they ask to see it and you say yes, the wording and the exact quote go to them, and to nobody else. Each step is a link you can send any way you like. What it carries sits after the # in the link, which a browser does not send to a website.</p>
+    <p class="soft small">An offer shows your name and topic. If someone asks to see more, check the preview before you say yes. Anyone with the final link can read and forward it. Taking back a claim cannot recall links already sent.</p>
     <div id="others"></div>
     <form id="code-form">
       <label for="code-text">Paste a link or code you were sent</label>
@@ -1330,7 +1330,8 @@ function shareableCard(record               , claimId        , from        )    
     wording: sc.standing_wording,
     state: sc.state,
     from,
-    quotes: sc.resolved_quotes.map((q) => ({ text: q.text, before: q.before, after: q.after, source: q.source })),
+    // The surrounding text and source ID belong to the local record. Keep empty v1 fields for older readers.
+    quotes: sc.resolved_quotes.map((q) => ({ text: q.text, before: "", after: "", source: "" })),
   };
 }
 
@@ -1382,12 +1383,22 @@ function makeAsk(offer       , from        )      {
   return { kind: "sourced-ask", v: 1, offer_id: offer.id, from, to: offer.from, made_at: exchangeStamp() };
 }
 
-/** Step 3. A says yes to the ask. The claim is read again now, so a withdrawal or a change since the offer stops it. */
-function makeRelease(record               , offer       , keep           , ask     )          {
-  if (ask.offer_id !== offer.id || keep.offer_id !== offer.id) throw new SourcedError("This ask is for a different offer.");
-  if (ask.to !== offer.from) throw new SourcedError("This ask was sent to someone else.");
+/** The exact card the sender can inspect locally before agreeing to share. */
+function previewOffer(record               , offer       , keep           )             {
+  if (keep.offer_id !== offer.id) throw new SourcedError("This is a different offer.");
   const card = shareableCard(record, keep.claim_id, offer.from);
-  if (cardFingerprint(keep.salt, card) !== offer.fingerprint) throw new SourcedError("This claim changed since you offered it. Offer it again.");
+  if (card.label !== offer.label || cardFingerprint(keep.salt, card) !== offer.fingerprint) {
+    throw new SourcedError("The content to share has changed. Offer it again.");
+  }
+  return card;
+}
+
+/** Step 3. Recheck the record at the moment of release, even after a successful preview. */
+function makeRelease(record               , offer       , keep           , ask     )          {
+  if (ask.offer_id !== offer.id) throw new SourcedError("This ask is for a different offer.");
+  if (ask.to !== offer.from) throw new SourcedError("This ask was sent to someone else.");
+  if (ask.from === offer.from) throw new SourcedError("This is your own offer.");
+  const card = previewOffer(record, offer, keep);
   return { kind: "sourced-release", v: 1, offer_id: offer.id, from: offer.from, to: ask.from, salt: keep.salt, card, made_at: exchangeStamp() };
 }
 
@@ -1910,7 +1921,11 @@ function setQuestion(question) {
 
 /** Every offer on this question that this person holds: their own, and the ones other people sent. */
 function offersOn(question) {
-  const mine = Object.values(desk.made).map((m) => m.offer);
+  const mine = Object.values(desk.made).filter((m) => {
+    if (m.offer.question !== question.id) return false;
+    try { previewOffer(record, m.offer, m.keep); return true; }
+    catch (err) { if (!(err instanceof SourcedError)) throw err; return false; }
+  }).map((m) => m.offer);
   const theirs = Object.values(desk.seen).map((s) => s.offer);
   return [...mine, ...theirs].filter((o) => o.question === question.id);
 }
@@ -1961,12 +1976,13 @@ function renderQuestion() {
 
   const id = answerId(question);
   const mine = record.getClaim(id) ? record.resolveClaim(id) : null;
-  const myOffer = Object.values(desk.made).find((m) => m.offer.question === question.id);
+  const offers = makeBoard(question, offersOn(question)).offers;
+  const myOffer = offers.some((o) => o.from === me);
   if (!mine) {
     const answer = el("textarea", { id: "answer-text", class: "short", dir: "auto", required: true });
     const open = el("input", { type: "checkbox", id: "answer-open" });
     const form = el("form", {},
-      el("label", { for: "answer-text", text: "Your answer. It stays in this browser." }), answer,
+      el("label", { for: "answer-text", text: "Your answer. Sharing it takes a separate step." }), answer,
       el("label", { class: "check" }, open, " I am open to a penpal on this question. Others will see my name on the board, and none of my answer."),
       el("div", { class: "row" }, el("button", { class: "main", type: "submit", text: "Keep my answer" })));
     form.addEventListener("submit", (ev) => {
@@ -1979,11 +1995,10 @@ function renderQuestion() {
     box.append(el("p", { class: "soft small", text: "Your answer is in your record below, and you are on the board. Someone has to ask, and you have to say yes, before they read it." }));
   } else {
     const standing = (mine.state === "confirmed" || mine.state === "corrected") && !mine.withdrawn && !mine.stale;
-    box.append(el("p", { class: "soft small", text: "Your answer is in your record below. Nobody else can see that you answered." }));
+    box.append(el("p", { class: "soft small", text: "Your answer is in your record below. You have no current offer on this board." }));
     if (standing) box.append(el("div", { class: "row" }, el("button", { type: "button", id: "answer-open-later", text: "I am open to a penpal on this question", onclick: () => tryIt(() => openOnQuestion(question)) })));
   }
 
-  const offers = makeBoard(question, offersOn(question)).offers;
   box.append(el("h3", { text: "The board: who is open on this question" }));
   if (!offers.length) box.append(el("p", { class: "soft small", text: "Nobody yet. Send the question to people, or add a second person here to try both sides." }));
   const list = el("div", { id: "board" });
@@ -2007,7 +2022,7 @@ function renderQuestion() {
   }
   box.append(list);
   box.append(linkRow(question, "Send the question to people"));
-  if (offers.length) box.append(linkRow(makeBoard(question, offersOn(question)), "Send the board: the question and who is open, and none of the answers"));
+  if (offers.length) box.append(linkRow(makeBoard(question, offers), "Send the board: the question and who is open, and none of the answers"));
   box.append(el("div", { class: "row" }, el("button", { class: "link", type: "button", id: "question-change", text: "Ask a different question", onclick: () => { askingQuestion = true; renderQuestion(); $("question-new").focus(); } })));
 }
 
@@ -2082,6 +2097,7 @@ function take(m, quiet = false) {
   if (m.kind === "sourced-release") {
     const seen = desk.seen[m.offer_id];
     if (m.to !== me || !seen) { if (quiet) return ""; throw new SourcedError(`This was shared with ${m.to}. Open the offer link first, as ${m.to}.`); }
+    if (!seen.ask) { if (quiet) return ""; throw new SourcedError("You have not asked to see this offer in this browser."); }
     if (!seen.release) {
       receiveRelease(record, seen.offer, m, me);
       seen.release = m;
@@ -2103,7 +2119,7 @@ function offerClaim(claimId) {
   $("h-others").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
-function sharedCard(card) {
+function sharedCard(card, preview = false) {
   const box = el("div", {});
   box.append(el("div", { class: "wording", dir: "auto", text: card.wording || card.label }));
   for (const q of card.quotes) {
@@ -2111,8 +2127,10 @@ function sharedCard(card) {
     passage.append(q.before ? "…" + q.before : "", el("mark", { text: q.text }), q.after ? q.after + "…" : "");
     box.append(passage);
   }
+  box.append(el("div", { class: "soft small", text: `Review: ${card.state}. Claim: ${card.polarity}.` }));
+  if (preview) return box;
   box.append(
-    el("div", { class: "soft small", text: `Checked: this is exactly what ${card.from} offered, and ${card.from} had said yes to it.` }),
+    el("div", { class: "soft small", text: `This matches the offer under the name ${card.from}. The sender’s identity is unverified.` }),
     el("div", { class: "soft small", text: "Your record now notes that you met this. It does not say that you know it." }));
   return box;
 }
@@ -2129,15 +2147,31 @@ function renderOthers() {
   if (made.length) box.append(el("h3", { text: "Your offers" }));
   for (const m of made.reverse()) {
     const card = el("div", { class: "card", "data-offer": m.offer.id }, el("div", { class: "wording", dir: "auto", text: `You offered: ${m.offer.label}` }));
-    card.append(el("div", { class: "soft small", text: "The link below shows only this topic and your name." }), linkRow(m.offer, "Send this link to the person you are offering it to"));
+    let preview;
+    try {
+      preview = previewOffer(record, m.offer, m.keep);
+    } catch (err) {
+      if (!(err instanceof SourcedError)) throw err;
+      card.append(el("p", { class: "note", text: err.message + " Previously sent links cannot be recalled." }));
+      box.append(card);
+      continue;
+    }
+    card.append(el("div", { class: "soft small", text: "The offer shows your name and topic, plus a fingerprint for checking the final link." }), linkRow(m.offer, "Send this link to the person you are offering it to"));
+    if (m.asks.length) {
+      card.append(el("div", { class: "card", "data-preview": m.offer.id },
+        el("strong", { text: "What the final link shares" }), sharedCard(preview, true),
+        el("p", { class: "soft small", text: "Check that the excerpt includes any conditions that matter. The link also carries your names and topic. Anyone with it can read it." })));
+    }
     for (const ask of m.asks) {
-      const done = m.released[ask.from];
+      const done = Object.hasOwn(m.released, ask.from) && m.released[ask.from];
       const line = el("div", { class: "card" }, el("div", { dir: "auto", text: done ? `You said yes to ${ask.from}.` : `${ask.from} asks to see this.` }));
       if (done) line.append(linkRow(done, `Send this link to ${ask.from}. It carries the wording and the quote.`));
       else {
         line.append(el("div", { class: "row" }, el("button", { class: "main", type: "button", text: `Yes, share it with ${ask.from}`, onclick: () => tryIt(() => {
-          const release = makeRelease(record, m.offer, m.keep, ask);
-          m.released[ask.from] = release;
+          // Another tab may have changed or withdrawn the claim since this preview was drawn.
+          const latest = new SourcedRecord({ storage: browserStorage(PREFIX + "record:" + me) });
+          const release = makeRelease(latest, m.offer, m.keep, ask);
+          m.released = { ...m.released, [ask.from]: release };
           saveDesk();
           postToBoard(release);
         }) })));
@@ -2251,6 +2285,12 @@ $("clear").addEventListener("click", (ev) => {
 
 // A second tab in the same browser: when it posts to the board, take it in here too.
 window.addEventListener("storage", (ev) => {
+  if (me && ev.key === PREFIX + "record:" + me) {
+    record = new SourcedRecord({ storage: browserStorage(ev.key), device: "playground" });
+    renderQuestion();
+    renderRecord();
+    renderOthers();
+  }
   if (ev.key === PREFIX + "board" && me) { takeFromBoard(); renderQuestion(); renderOthers(); }
   if (ev.key === PREFIX + "question" && me) renderQuestion();
 });

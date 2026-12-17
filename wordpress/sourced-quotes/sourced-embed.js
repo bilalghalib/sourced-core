@@ -1162,7 +1162,8 @@ function shareableCard(record               , claimId        , from        )    
     wording: sc.standing_wording,
     state: sc.state,
     from,
-    quotes: sc.resolved_quotes.map((q) => ({ text: q.text, before: q.before, after: q.after, source: q.source })),
+    // The surrounding text and source ID belong to the local record. Keep empty v1 fields for older readers.
+    quotes: sc.resolved_quotes.map((q) => ({ text: q.text, before: "", after: "", source: "" })),
   };
 }
 
@@ -1214,12 +1215,22 @@ function makeAsk(offer       , from        )      {
   return { kind: "sourced-ask", v: 1, offer_id: offer.id, from, to: offer.from, made_at: exchangeStamp() };
 }
 
-/** Step 3. A says yes to the ask. The claim is read again now, so a withdrawal or a change since the offer stops it. */
-function makeRelease(record               , offer       , keep           , ask     )          {
-  if (ask.offer_id !== offer.id || keep.offer_id !== offer.id) throw new SourcedError("This ask is for a different offer.");
-  if (ask.to !== offer.from) throw new SourcedError("This ask was sent to someone else.");
+/** The exact card the sender can inspect locally before agreeing to share. */
+function previewOffer(record               , offer       , keep           )             {
+  if (keep.offer_id !== offer.id) throw new SourcedError("This is a different offer.");
   const card = shareableCard(record, keep.claim_id, offer.from);
-  if (cardFingerprint(keep.salt, card) !== offer.fingerprint) throw new SourcedError("This claim changed since you offered it. Offer it again.");
+  if (card.label !== offer.label || cardFingerprint(keep.salt, card) !== offer.fingerprint) {
+    throw new SourcedError("The content to share has changed. Offer it again.");
+  }
+  return card;
+}
+
+/** Step 3. Recheck the record at the moment of release, even after a successful preview. */
+function makeRelease(record               , offer       , keep           , ask     )          {
+  if (ask.offer_id !== offer.id) throw new SourcedError("This ask is for a different offer.");
+  if (ask.to !== offer.from) throw new SourcedError("This ask was sent to someone else.");
+  if (ask.from === offer.from) throw new SourcedError("This is your own offer.");
+  const card = previewOffer(record, offer, keep);
   return { kind: "sourced-release", v: 1, offer_id: offer.id, from: offer.from, to: ask.from, salt: keep.salt, card, made_at: exchangeStamp() };
 }
 
@@ -1497,6 +1508,6 @@ function startEmbed()       {
   else run();
 }
 
-globalThis.Sourced = { checkQuote, SourcedRecord, SourcedError, memoryStorage, browserStorage, sha256Hex, normalizeDecision, RECORD_FORMAT, RECORD_VERSION, makeOffer, makeAsk, makeRelease, releaseMatchesOffer, receiveRelease, encodeMessage, decodeMessage, makeQuestion, questionId, makeBoard, BOARD_LIMIT, QUESTION_MAX, checkPage };
+globalThis.Sourced = { checkQuote, SourcedRecord, SourcedError, memoryStorage, browserStorage, sha256Hex, normalizeDecision, RECORD_FORMAT, RECORD_VERSION, makeOffer, makeAsk, previewOffer, makeRelease, releaseMatchesOffer, receiveRelease, encodeMessage, decodeMessage, makeQuestion, questionId, makeBoard, BOARD_LIMIT, QUESTION_MAX, checkPage };
 startEmbed();
 })();

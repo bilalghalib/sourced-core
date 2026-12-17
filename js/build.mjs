@@ -28,7 +28,7 @@ function plain(rel) {
 
 const NAMES = [
   "checkQuote", "SourcedRecord", "SourcedError", "memoryStorage", "browserStorage", "sha256Hex", "normalizeDecision",
-  "RECORD_FORMAT", "RECORD_VERSION", "makeOffer", "makeAsk", "makeRelease", "releaseMatchesOffer", "receiveRelease",
+  "RECORD_FORMAT", "RECORD_VERSION", "makeOffer", "makeAsk", "previewOffer", "makeRelease", "releaseMatchesOffer", "receiveRelease",
   "encodeMessage", "decodeMessage", "makeQuestion", "questionId", "makeBoard", "BOARD_LIMIT", "QUESTION_MAX",
 ];
 const version = /^version = "([^"]+)"/m.exec(read("pyproject.toml"))[1];

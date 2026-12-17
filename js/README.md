@@ -45,8 +45,19 @@ Positions in the file count whole characters, as Python does, so an emoji in a s
 `makeOffer`, `makeAsk`, `makeRelease` and `receiveRelease` are the both-say-yes handshake the playground uses.
 `makeQuestion` and `makeBoard` are how people find each other first: a question is the shared topic, and its board
 lists who is open on it without any of their answers. A board travels as a link; there is no hosted board yet.
-An offer carries a claim's label and a sealed fingerprint, and none of its words. See
-`src/sourced-exchange.ts` for what it does and does not protect.
+An offer carries the sender's display name, topic, a fingerprint and message metadata. A topic alone can
+reveal personal information. Keep the claim and any sensitive details out of it.
+
+Use `previewOffer(record, offer, keep)` locally to show the sender the card. Check the selected words
+for missing qualifications. `makeRelease` rechecks the record and offer when the sender agrees. The card
+includes the claim wording, label, polarity, review state, sender and the selected excerpts. It leaves
+`before`, `after` and `source` empty for compatibility with v1 readers. The original source ID and surrounding
+passages stay in the local record. Recreate pending offers from older builds if the fingerprint has changed.
+
+A release link is readable by anyone who has it. Display names are self-reported. A matching fingerprint
+checks consistency with the offer, without authenticating the sender or confirming the claim's truth.
+Withdrawing a claim cannot recall an existing link. Applications should check for a local ask before
+accepting a release, as the playground does. The library does not store asks on the reader's behalf.
 
 ## Checking quotes on any web page
 

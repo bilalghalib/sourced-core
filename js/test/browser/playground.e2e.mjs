@@ -66,8 +66,14 @@ const askLink = await linkIn(bilal, "#others [data-seen]");
 await amal.fill("#code-text", askLink);
 await amal.click("#code-form button");
 assert.match(await amal.textContent("#others [data-offer]"), /Bilal asks to see this/);
+const preview = await amal.textContent("#others [data-preview]");
+assert.match(preview, /The four tests for valid consent/);
+assert.match(preview, /Consent must be freely given/);
+assert.doesNotMatch(preview, /Week 3|Next week/);
 await amal.click('#others button:has-text("Yes, share it with Bilal")');
 const releaseLink = await linkIn(amal, "#others [data-offer]");
+const releasePayload = Buffer.from(releaseLink.split("#sourced1.")[1], "base64url").toString("utf8");
+for (const privateText of ["Week 3", "Next week", "source-1"]) assert.ok(!releasePayload.includes(privateText));
 
 await bilal.goto("about:blank");
 await bilal.goto(releaseLink);
@@ -86,6 +92,13 @@ const carla = await person(await browser.newContext(), "Carla", releaseLink);
 assert.match(await carla.textContent("#notice"), /shared with Bilal/);
 assert.ok(!(await carla.textContent("#others")).includes("four tests"));
 
+// Receiving an offer does not mean this profile asked for it.
+const unasked = await person(await browser.newContext(), "Bilal", offerLink);
+await unasked.goto("about:blank");
+await unasked.goto(releaseLink);
+assert.match(await unasked.textContent("#notice"), /have not asked/);
+assert.doesNotMatch(await unasked.textContent("#others"), /four tests/);
+
 // A damaged link says so and changes nothing.
 await bilal.fill("#code-text", releaseLink.slice(0, -40));
 await bilal.click("#code-form button");
@@ -103,8 +116,8 @@ await amal.fill("#code-text", await linkIn(bilal, "#others [data-seen]:first-of-
 await amal.click("#code-form button");
 await amal.click('#record [data-claim]:first-child button:has-text("Take it back")');
 assert.equal(await amal.textContent("#record [data-claim]:first-child .tag"), "Taken back");
-await amal.click('#others button:has-text("Yes, share it with Bilal")');
-assert.match(await amal.textContent("#notice"), /taken back/);
+assert.equal(await amal.locator('#others button:has-text("Yes, share it with Bilal")').count(), 0);
+assert.match(await amal.textContent("#others [data-offer]:first-of-type"), /taken back/);
 assert.equal(await amal.locator('#others [data-offer]:first-of-type :text("You said yes to Bilal")').count(), 0);
 
 // ---- a correction makes what rests on it go out of date ----
@@ -117,6 +130,7 @@ await amal.fill(`${consent} input[aria-label="Corrected wording"]`, "Four tests,
 await amal.click(`${consent} button:has-text("Keep the correction")`);
 assert.equal(await amal.textContent('#record [data-claim]:has(.topic:text-is("About: plan")) .tag'), "Out of date: what it rests on changed");
 assert.equal(await amal.textContent(`${consent} .wording`), "Four tests, all of which must hold");
+assert.equal(await amal.locator("#others [data-offer] .linkbox").count(), 0, "obsolete releases are not offered for forwarding");
 
 // ---- the record survives a reload, and the downloaded file is a sourced-record ----
 await amal.reload();

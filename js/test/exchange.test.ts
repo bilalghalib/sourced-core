@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { decodeMessage, encodeMessage, makeAsk, makeOffer, makeRelease, receiveRelease, releaseMatchesOffer } from "../src/sourced-exchange.ts";
+import { decodeMessage, encodeMessage, makeAsk, makeOffer, makeRelease, previewOffer, receiveRelease, releaseMatchesOffer } from "../src/sourced-exchange.ts";
 import type { Offer, Release } from "../src/sourced-exchange.ts";
 import { SourcedError, SourcedRecord } from "../src/sourced-record.ts";
 
@@ -58,6 +58,30 @@ test("both say yes: offer, ask, release, and the receiver has met it but does no
   assert.equal(b.listEncounters({ includeFaded: true }).length, 1); // taking it in twice is one meeting
 });
 
+test("only the selected words travel, while the original quote anchors stay local", () => {
+  const r = new SourcedRecord();
+  const source = "private-file-24";
+  r.addSource({ id: source, text: "Private preface. We can bring 12 boxes. Private closing." });
+  const q = r.cutQuote(source, "We can bring 12 boxes.").quotes[0];
+  assert.ok(q.before.includes("preface") && q.after.includes("closing"));
+  r.addClaim({ id: "count", label: "pickup", wording: "12 boxes", quotes: [q.id] });
+  r.review("count", "Amal", "person", "confirmed");
+  r.setUse("count", "project", "Amal");
+  const { offer, keep } = makeOffer(r, "count", "Amal");
+  const before = r.exportRecord();
+  const preview = previewOffer(r, offer, keep);
+  const ask = makeAsk(offer, "Bilal");
+  const code = encodeMessage(makeRelease(r, offer, keep, ask));
+  const wire = Buffer.from(code.slice("sourced1.".length), "base64url").toString("utf8");
+  for (const hidden of [source, "Private preface", "Private closing"]) assert.ok(!wire.includes(hidden));
+  const release = decodeMessage(code) as Release;
+  assert.deepEqual(release.card, preview);
+  assert.deepEqual(preview.quotes, [{ text: q.text, before: "", after: "", source: "" }]);
+  assert.ok(releaseMatchesOffer(offer, release));
+  assert.deepEqual(r.exportRecord(), before);
+  assert.throws(() => makeRelease(r, offer, keep, { ...ask, from: "Amal" }), /your own/);
+});
+
 test("a claim taken back, rejected or changed after the offer is not released", () => {
   for (const change of [
     (a: SourcedRecord) => a.withdrawUse("graft", "Amal"),
@@ -71,7 +95,9 @@ test("a claim taken back, rejected or changed after the offer is not released", 
     a.setUse("graft", "project", "Amal");
     const { offer, keep } = makeOffer(a, "graft", "Amal");
     const ask = makeAsk(offer, "Bilal");
+    assert.equal(previewOffer(a, offer, keep).wording, "Can teach apple grafting");
     change(a);
+    assert.throws(() => previewOffer(a, offer, keep), SourcedError);
     assert.throws(() => makeRelease(a, offer, keep, ask), SourcedError);
   }
 });
