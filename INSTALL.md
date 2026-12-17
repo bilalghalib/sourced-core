@@ -24,6 +24,15 @@ connections to a temporary SQLite file. It runs locally without a model or
 API key. A correction marks two linked decisions stale. An unrelated fact
 and a copy missing the dependency link both remain current.
 
+## Install the package only
+
+If you do not need the examples, run this from an active virtual environment with Git installed.
+
+```bash
+python -m pip install "git+https://github.com/bilalghalib/sourced-core.git"
+sourced-core --help
+```
+
 ## Use in another project
 
 To install a specific revision, add this line to `requirements.txt`.
@@ -31,12 +40,12 @@ It pins a public commit of version 0.4.0. The checkout above follows the
 default branch and may be newer.
 
 ```text
-sourced-core @ git+https://github.com/bilalghalib/sourced-core.git@22baf78cd906b991757c090905724e9b9af4f4bc
+sourced-core @ git+https://github.com/bilalghalib/sourced-core.git@b3811fc0020c499831713a8e1f282ce41568c7b8
 ```
 
 Install with `python -m pip install -r requirements.txt`. The same dependency
 works as a quoted string in the `dependencies` list of `pyproject.toml`.
-For optional local judges, use `sourced-core[local]` in place of `sourced-core`.
+See [CHANGELOG.md](CHANGELOG.md) before changing revisions.
 
 ## Work on the library
 
@@ -47,3 +56,12 @@ editable package and test dependencies.
 python -m pip install -e ".[test]"
 python -m pytest -q tests
 ```
+
+Do not copy `sourced_core/` files into another repo, and do not add this folder to `sys.path`.
+
+## Notes
+
+- `rapidfuzz` comes with the install and makes near-match quote checks fastest. Without it the library still
+  works and returns the same results from a slower built-in path.
+- Optional local judges: add `[local]` after the package name (`sourced-core[local] @ git+...`).
+- Check the installed version: `python3 -m pip show sourced-core`.

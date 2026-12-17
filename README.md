@@ -1,10 +1,10 @@
 # `sourced-core`
 
-**Keep exact words. Make aims explicit. Let humans confirm or redirect. Flag plans that depend on a corrected claim.**
+**Keep exact words. Let people correct interpretations. Flag plans that depend on them.**
 
 Made by [Bilal Ghalib](https://bilalghalib.com) at [Adab Studio](https://adab.studio). Contact: [bg@bilalghalib.com](mailto:bg@bilalghalib.com).
 
-`sourced-core` is an MIT-licensed Python library that keeps source passages, interpretations and human reviews in **one local SQLite file**. Two tools using the same file can see a correction on their next read. Plans that cite the old interpretation are marked stale. A [TypeScript quote checker](ts/sourced-quote-check.ts) is also included.
+`sourced-core` is an MIT-licensed Python library that keeps source passages, interpretations and human reviews in **one local SQLite file**. Two tools using the same file can see a correction on their next read. Plans that cite the old interpretation are marked stale. A [TypeScript quote checker](https://github.com/bilalghalib/sourced-core/blob/main/ts/sourced-quote-check.ts) is also included.
 
 ## Should this mentor still get an invitation?
 
@@ -12,9 +12,9 @@ Made by [Bilal Ghalib](https://bilalghalib.com) at [Adab Studio](https://adab.st
 
 A tool quotes the first sentence accurately and concludes the mentor is unavailable. A reviewer accepts the mistake. The programme drops the mentor from its roster and plans to skip the next online invitation. When the mentor corrects the record, which decisions need another look?
 
-The [example](examples/mentor.py) uses a fictional message and scripted reviews. Two tools share a temporary SQLite file. Nothing is sent to a model or an actual mentor.
+The [example](https://github.com/bilalghalib/sourced-core/blob/main/examples/mentor.py) uses a fictional message and scripted reviews. Two tools share a temporary SQLite file. Nothing is sent to a model or an actual mentor.
 
-Run this with Git and Python 3.10 or newer on macOS or Linux. See [installation instructions](INSTALL.md) for Windows, development and pinning a dependency.
+Run this with Git and Python 3.10 or newer on macOS or Linux. See [installation instructions](https://github.com/bilalghalib/sourced-core/blob/main/INSTALL.md) for Windows, development and pinning a dependency.
 
 ```bash
 git clone https://github.com/bilalghalib/sourced-core.git
@@ -117,7 +117,7 @@ What the server enforces:
 
 ## Try a draft system prompt
 
-With the Sourced API running locally and its model provider configured, run the same walkthrough as Studio. Each reply is generated in a fresh conversation using your draft and one sample message. Your intent enters the second pass.
+With the Sourced API (hosted Sourced's server, not part of this package) running locally and its model provider configured, run the same walkthrough as Studio. Each reply is generated in a fresh conversation using your draft and one sample message. Your intent enters the second pass.
 
 ```bash
 sourced-core check-prompt prompt.md > cold-read.json
@@ -143,7 +143,7 @@ explanation = step(frame, [], moves, person_redirect_move="answer")
 
 `allowed_redirects` holds the move names a person can choose instead of the default. An empty list permits none. With an explicit list, `step()` raises `ValueError` for a disallowed or unavailable redirect so the app can explain the options. Legacy frames that omit the field accept available moves and fall back to the saved aim or default when the host lacks the requested move.
 
-The walkthrough command and redirect enforcement require version **0.3.0 or newer**. Version 0.2.0 ignores the YAML field. See [INSTALL.md](INSTALL.md) for installation instructions.
+The walkthrough command and redirect enforcement require version **0.3.0** or newer. Version 0.2.0 ignores the YAML field. See [INSTALL.md](https://github.com/bilalghalib/sourced-core/blob/main/INSTALL.md) for how to install it.
 
 ## Re-importing a source
 
@@ -151,10 +151,10 @@ Saving changed text under an existing source id (`add_source`, or any ingest com
 
 ## Benchmark Judges (`sourced-core try`)
 
-After [installation](INSTALL.md), run this from the repository root in the active virtual environment.
+Run this from the same checkout and virtual environment as the mentor example.
 
 ```bash
 sourced-core try --gold examples/eval_traps.jsonl --judges keyword
 ```
 
-See [BENCHMARKS.md](./BENCHMARKS.md) for measurements on real transcripts, spoken turns, and negation traps.
+See [BENCHMARKS.md](https://github.com/bilalghalib/sourced-core/blob/main/BENCHMARKS.md) for measurements on real transcripts, spoken turns, and negation traps.
