@@ -66,6 +66,37 @@ assert.equal(await site.locator(".sourced-badge").count(), 0, "badges are off");
 assert.equal(events.length, 6);
 assert.equal(seen.filter((p) => p === "/talk.html").length, 1, "a source used by three quotes is fetched once");
 
+// A missing section must never earn a badge from matching words elsewhere on the page.
+// A fresh pass must retry failed URLs, and a changed source must replace the old result.
+let pass = 0;
+const refs = [];
+await site.route("https://example.test/revision.html", (route) => {
+  refs.push(route.request().headers().referer);
+  pass++;
+  if (pass === 1) return route.fulfill({ status: 503, body: "retry" });
+  return route.fulfill({ contentType: "text/html", body: pass === 2
+    ? '<main><p id="mentor">I could mentor online.</p></main>'
+    : '<main><p id="mentor">The programme closed.</p></main>' });
+});
+const results = await site.evaluate(async () => {
+  const root = document.createElement("section");
+  document.body.append(root);
+  root.innerHTML = '<blockquote data-sourced-source="/talk.html#missing">We shipped it on Monday, after two long weeks.</blockquote>'
+    + '<blockquote data-sourced-source="/revision.html#mentor">I could mentor online.</blockquote>';
+  const check = async (badges) => (await window.Sourced.checkPage(root, {badges})).map(r => r.outcome);
+  const initial = await check(true);
+  const retry = await check(true);
+  const text = root.lastElementChild.querySelector(".sourced-badge").textContent;
+  const changed = await check(false);
+  return { initial, retry, text, changed, badges: root.querySelectorAll(".sourced-badge").length };
+});
+assert.deepEqual(results.initial, ["no_source", "no_source"]);
+assert.deepEqual(results.retry, ["no_source", "exact"]);
+assert.match(results.text, /Check the meaning in context/);
+assert.deepEqual(results.changed, ["no_source", "not_found"]);
+assert.equal(results.badges, 0, "a recheck with badges disabled removes the previous result");
+assert.deepEqual(refs, [undefined, undefined, undefined], "source requests omit the reading page's URL");
+
 assert.deepEqual(problems, []);
 await browser.close();
 console.log("embed: all checks passed");

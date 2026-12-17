@@ -18,8 +18,8 @@
  *   [sourced_quote source="#interview"] the words being quoted [/sourced_quote]
  *
  * `source` is `#id` for a source on the same page, or the web address of a page or text file.
- * Nothing is saved on the server and nothing is sent anywhere by this plugin. When a source is another
- * address, the reader's browser fetches that address to read it.
+ * The plugin adds no tracking. A source on a different page causes a browser request to that address.
+ * Same-page #id checks need no external request.
  */
 
 if ( ! defined( 'ABSPATH' ) ) {

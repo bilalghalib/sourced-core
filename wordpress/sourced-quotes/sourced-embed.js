@@ -1342,7 +1342,7 @@ function decodeMessage(code        )                  {
  * address of a page or text file. The script runs the Sourced quote check in the reader's browser and puts a
  * short line under the quote: exact words, same words, close (with what the source really says), or not found.
  *
- * It keeps nothing and sends nothing. When the source is another address, the reader's browser fetches that
+ * It stores no reader history. When the source is another address, the reader's browser requests that
  * address, as it would fetch a picture; a source on another site must allow that (CORS) or it cannot be read.
  *
  * On the script tag: `data-sourced-badge="off"` leaves the page's look alone and only sets
@@ -1353,9 +1353,9 @@ const EMBED_MAX_SOURCE_BYTES = 2_000_000;
 const EMBED_FETCH_MS = 10_000;
 const EMBED_STYLE_ID = "sourced-embed-style";
 const EMBED_WORDS                         = {
-  exact: "Exact words from the source",
-  normalised: "Same words as the source",
-  stitched: "Exact words from more than one place in the source",
+  exact: "Exact words from the source. Check the meaning in context.",
+  normalised: "Text matches after normalisation. Check the meaning in context.",
+  stitched: "Words from separate passages. Check what was left out.",
   near: "Close, but the source says:",
   not_found: "These words were not found in the source",
   no_source: "The source could not be read, so this quote is not checked",
@@ -1389,23 +1389,24 @@ function readableText(root                           )         {
   return oneSpace(clone.textContent ?? "");
 }
 
-const embedFetched = new Map                         ();
-
 async function fetchSource(address     )                  {
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), EMBED_FETCH_MS);
   try {
-    const res = await fetch(address.href.split("#")[0], { credentials: "omit", redirect: "follow", signal: stop.signal });
+    const res = await fetch(address.href.split("#")[0], { credentials: "omit", referrerPolicy: "no-referrer", redirect: "follow", signal: stop.signal });
     if (!res.ok) throw new Error(`the source answered ${res.status}`);
     const body = await res.text();
     if (body.length > EMBED_MAX_SOURCE_BYTES) throw new Error("the source is too large to check here");
     const type = res.headers.get("content-type") ?? "";
     if (/html|xml/i.test(type) || /^\s*<(!doctype|html)/i.test(body)) {
       const doc = new DOMParser().parseFromString(body, "text/html");
-      const id = decodeURIComponent(address.hash.slice(1));
+      const id = decodeURIComponent(address.hash.slice(1).split(":~:")[0]);
       const part = id ? doc.getElementById(id) : null;
+      // A match elsewhere on this page is not evidence for a missing section.
+      if (id && !part) throw new Error("the named section could not be found");
       return readableText(part ?? doc.querySelector("main, article") ?? doc.body);
     }
+    if (address.hash && !address.hash.startsWith("#:~:")) throw new Error("cannot locate a named section in plain text");
     return oneSpace(body);
   } finally {
     clearTimeout(timer);
@@ -1413,7 +1414,7 @@ async function fetchSource(address     )                  {
 }
 
 /** The text a `data-sourced-source` value points at. Throws when it cannot be read. */
-async function sourceText(value        , doc          )                  {
+async function sourceText(value        , doc          , fetched             )                  {
   const where = value.trim();
   if (!where) throw new Error("no source was named");
   if (where.startsWith("#")) {
@@ -1426,8 +1427,8 @@ async function sourceText(value        , doc          )                  {
   const address = new URL(where, doc.baseURI);
   if (address.protocol !== "http:" && address.protocol !== "https:") throw new Error("the source must be a web address or an #id on this page");
   const key = address.href;
-  if (!embedFetched.has(key)) embedFetched.set(key, fetchSource(address));
-  const text = await embedFetched.get(key) ;
+  if (!fetched.has(key)) fetched.set(key, fetchSource(address));
+  const text = await fetched.get(key) ;
   if (!text) throw new Error("the source is empty");
   return text;
 }
@@ -1475,13 +1476,13 @@ function showBadge(el         , check           , link               )       {
   el.append(badge);
 }
 
-async function checkOne(el         , showBadges         )                     {
+async function checkOne(el         , showBadges         , fetched             )                     {
   const doc = el.ownerDocument;
   const where = el.getAttribute("data-sourced-source") ?? "";
   const words = quoteWords(el);
   let check           ;
   try {
-    const source = await sourceText(where, doc);
+    const source = await sourceText(where, doc, fetched);
     const res = checkQuote(source, words);
     check = { element: el, outcome: res.outcome, sourceSays: res.quotes.map((q) => q.text).join(" … "), detail: res.diff };
   } catch (err) {
@@ -1489,6 +1490,7 @@ async function checkOne(el         , showBadges         )                     {
   }
   el.setAttribute("data-sourced-outcome", check.outcome);
   if (showBadges) showBadge(el, check, sourceLink(where, doc, check.sourceSays || words));
+  else el.querySelectorAll(":scope > .sourced-badge").forEach((n) => n.remove());
   el.dispatchEvent(new CustomEvent("sourced:checked", { bubbles: true, detail: { outcome: check.outcome, sourceSays: check.sourceSays, detail: check.detail } }));
   return check;
 }
@@ -1496,7 +1498,10 @@ async function checkOne(el         , showBadges         )                     {
 /** Check every quote under `root` that names a source. Safe to call again after the page changes. */
 function checkPage(root             = document, options                       = {})                       {
   const showBadges = options.badges ?? true;
-  return Promise.all(Array.from(root.querySelectorAll("[data-sourced-source]"), (el) => checkOne(el, showBadges)));
+  // Share in-flight requests in this pass only. A later check must retry failures
+  // and give the browser a chance to see a changed source.
+  const fetched              = new Map();
+  return Promise.all(Array.from(root.querySelectorAll("[data-sourced-source]"), (el) => checkOne(el, showBadges, fetched)));
 }
 
 function startEmbed()       {

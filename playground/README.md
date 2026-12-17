@@ -3,6 +3,14 @@
 `index.html` is one page with no dependencies and no network calls. Open it from disk, or put it on any static
 host. It runs the JavaScript library in `js/`, placed inline.
 
+Choose **Try the mentoring example** for a scripted walk-through. A fictional reviewer accepts an
+incorrect inference from an exact quote, then corrects it. The roster and the invitation linked through
+it need review. An independent language entry stays current. The same roster decision copied without
+its dependency also stays current, which is a limitation. This runs locally without a model and
+does not measure human judgement. Earlier examples keep their own IDs and history.
+
+To try your own example, use fictional material.
+
 1. Paste a source.
 2. Paste a quote and see the quote check.
 3. Write what you take the quote to mean. It is a guess until you say yes, correct it, say it is not true, or

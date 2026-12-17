@@ -217,26 +217,46 @@ guest.on("pageerror", (e) => problems.push(`guest: ${e}`));
 guest.on("console", (m) => { if (m.type() === "error") problems.push(`guest: ${m.text()}`); });
 await guest.goto(page_url);
 await guest.click("#guide-first");
-assert.match(await guest.textContent('#guide [data-beat="1"]'), /close, but that is not what the message says.*"I can meet Friday"/s);
+assert.match(await guest.textContent('#guide [data-beat="1"]'), /I may leave Beirut this year.*I could still mentor the team online/s);
 assert.equal(await guest.locator("#guide [data-beat]").count(), 1);
 await guest.click("#guide-next");
 assert.equal(await guest.textContent('#guide [data-beat="2"] .tag'), "A guess, not reviewed");
 await guest.click("#guide-next");
-assert.equal(await guest.textContent('#guide [data-beat="3"] .tag'), "You said yes");
+const guideStatus = suffix => guest.textContent(`#guide [data-guide-claim="guide-mentor-v1-${suffix}"] .tag`);
+assert.equal(await guideStatus("roster"), "Current in the record");
+assert.equal(await guideStatus("copy"), "Current in the record");
 await guest.reload();
-assert.equal(await guest.locator("#guide [data-beat]").count(), 3, "the example picks up where it was after a reload");
+assert.equal(await guest.locator("#guide [data-beat]").count(), 4, "the example picks up where it was after a reload");
 await guest.click("#guide-next");
-assert.match(await guest.textContent('#guide [data-beat="4"] .wording:not(.struck)'), /Free this Friday only/);
-assert.equal(await guest.textContent('#guide [data-beat="5"] .tag'), "Out of date: what it rests on changed");
+assert.match(await guest.textContent('#guide [data-beat="4"] .wording:not(.struck)'), /Open to mentoring online/);
+assert.equal(await guideStatus("roster"), "Needs review");
+assert.equal(await guideStatus("plan"), "Needs review");
+assert.equal(await guideStatus("language"), "Current in the record");
+assert.equal(await guideStatus("copy"), "Still current · missed by the correction");
+await guest.reload();
+assert.equal(await guideStatus("plan"), "Needs review");
+assert.equal(await guideStatus("copy"), "Still current · missed by the correction");
 assert.equal(await guest.locator("#guide-next").count(), 0);
 // The same things are in the record itself, not only in the walk-through.
-assert.equal(await guest.textContent('#record [data-claim="example-plan"] .tag'), "Out of date: what it rests on changed");
+assert.equal(await guest.textContent('#record [data-claim="guide-mentor-v1-plan"] .tag'), "Out of date: what it rests on changed");
+assert.equal(await guest.textContent('#record [data-claim="guide-mentor-v1-copy"] .tag'), "Scripted review");
 const guestRecord = await guest.evaluate(() => JSON.parse(localStorage.getItem("sourced-playground:record:Me")));
-assert.deepEqual(guestRecord.reviews.map((r) => r.decision), ["confirmed", "confirmed", "corrected"]);
+assert.ok(guestRecord.reviews.every(r => r.who === "Fictional reviewer"));
+assert.deepEqual(guestRecord.reviews.map((r) => r.decision), ["confirmed", "confirmed", "confirmed", "confirmed", "confirmed", "corrected"]);
 assert.equal(await guest.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, "no sideways scroll");
 await guest.screenshot({ path: process.env.SHOT_DIR ? join(process.env.SHOT_DIR, "playground-guide.png") : "/tmp/playground-guide.png", fullPage: false });
 await guest.locator("#h-guide").scrollIntoViewIfNeeded();
 await guest.locator("#guide-section").screenshot({ path: "/tmp/playground-guide-section.png" });
+
+// Overriding the walk-through from the actual record must never be undone on reload.
+const item = guest.locator('#record [data-claim="guide-mentor-v1-reading"]');
+await item.getByRole("button", { name: "Correct the wording", exact: true }).click({timeout: 3000});
+await item.getByLabel("Corrected wording").fill("Ask the mentor first");
+await item.getByRole("button", { name: "Keep the correction" }).click();
+await guest.reload();
+assert.match(await guest.textContent("#guide"), /You changed a demo entry/);
+assert.equal(await item.locator(".wording").first().textContent(), "Ask the mentor first");
+assert.equal(await guest.locator("#guide-next").count(), 0);
 
 // ---- pasted markup stays text ----
 await keepClaim(one, '<img src=x onerror="document.title=1"> <b>bold</b> words here', "words here", "<script>document.title=2<\/script>", "<i>x</i>");

@@ -68,7 +68,9 @@ accepting a release, as the playground does. The library does not store asks on 
 ```
 
 `data-sourced-source` is `#id` for an element on the page, or the address of a page or text file. Under each
-quote the script writes what it found. `examples/embed.html` shows every outcome. For WordPress, the plugin in
+quote the script reports a text match. It cannot decide whether the inference follows. A missing section
+in a URL such as `/transcript.html#interview` leaves the quotation unchecked, even if it occurs elsewhere.
+A URL makes a request from the reader’s browser to the source host. Use an on-page ID for a local check. `examples/embed.html` shows every outcome. For WordPress, the plugin in
 `wordpress/sourced-quotes/` wraps the same script in two shortcodes.
 
 ## What is not here
@@ -88,3 +90,14 @@ pytest tests                               # Python, plus records moved to JavaS
 ```
 
 `tests/record_rule_cases.json` is the list of rules both libraries are held to.
+
+For an optional WordPress smoke test, run this from the repository root. The CLI downloads a disposable
+WordPress installation. It activates the plugin, checks both shortcodes with an Arabic passage and ID,
+and verifies that the script loads for a marked post and stays off an ordinary post. Run the browser
+test above separately to check the badges and remote source handling.
+
+```sh
+npx --yes --package=@wp-playground/cli@3.1.71 wp-playground-cli run-blueprint \
+  --wp=7.2 --php=8.3 --blueprint="$PWD/tests/wordpress-playground.json" \
+  --mount="$PWD/wordpress/sourced-quotes:/wordpress/wp-content/plugins/sourced-quotes"
+```

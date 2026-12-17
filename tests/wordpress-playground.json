@@ -1,0 +1,12 @@
+{
+  "steps": [
+    {
+      "step": "activatePlugin",
+      "pluginPath": "sourced-quotes/sourced-quotes.php"
+    },
+    {
+      "step": "runPHP",
+      "code": "<?php\nrequire_once '/wordpress/wp-load.php';\nif (!shortcode_exists('sourced_quote') || !shortcode_exists('sourced_source')) { throw new Exception('Missing Sourced shortcodes'); }\ndo_action('wp_enqueue_scripts');\napply_filters('the_content', '<p>Ordinary post</p>');\nif (wp_script_is('sourced-embed', 'enqueued')) { throw new Exception('Unexpected script on ordinary post'); }\n$html = apply_filters('the_content', '[sourced_source id=\"مصدر\"]سأعمل مع الفريق عن بعد.[/sourced_source]' . \"\\n\\n\" . '[sourced_quote source=\"#مصدر\"]سأعمل مع الفريق عن بعد.[/sourced_quote]');\nif (strpos($html, 'id=\"مصدر\"') === false || strpos($html, 'data-sourced-source=\"#مصدر\"') === false || substr_count($html, 'سأعمل مع الفريق عن بعد.') !== 2) { throw new Exception('Arabic text or source ID lost'); }\nif (!wp_script_is('sourced-embed', 'enqueued')) { throw new Exception('Script missing on sourced post'); }\nif (!file_exists(WP_PLUGIN_DIR . '/sourced-quotes/sourced-embed.js')) { throw new Exception('Missing embed'); }"
+    }
+  ]
+}
