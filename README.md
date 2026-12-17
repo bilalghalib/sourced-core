@@ -58,6 +58,8 @@ assert [c.standing_wording for c in store.list_claims()] == ["This Friday only"]
 assert [c.standing_wording for c in store.stale_claims()] == ["Book Fridays"]
 ```
 
+Two more runnable versions, after cloning the repo: `python -m examples.friday_demo` (two tools sharing one record) and `python examples/mentor.py` (a fictional mentor who may leave Beirut: correcting one wrong reading flags the roster decision and the invitation plan built on it, leaves "Speaks Arabic" alone, and shows the one thing it can't catch, a copy saved without its link to the guess).
+
 ---
 
 ## When to Use Existing Tools Instead (Fair Comparison)
