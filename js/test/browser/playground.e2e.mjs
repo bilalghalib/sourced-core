@@ -142,6 +142,60 @@ await one.click('#others button:has-text("Yes, share it with Sami")');
 await one.selectOption("#who-select", "Sami");
 assert.match(await one.textContent("#others"), /Can teach apple grafting/);
 
+// ---- a question is where people find each other ----
+const huda = await person(await browser.newContext({ viewport: { width: 420, height: 900 } }), "Huda");
+assert.match(await huda.textContent("#question-text"), /one thing you learned this week/);
+await huda.click("#question-change");
+await huda.fill("#question-new", "What from the week 3 lecture do you still not understand?");
+await huda.click('#question button:has-text("Use this question")');
+await huda.fill("#answer-text", "I still cannot tell legitimate interest apart from consent.");
+await huda.check("#answer-open");
+await huda.click('#question button:has-text("Keep my answer")');
+assert.equal(await huda.textContent("#record .tag"), "You said yes");
+assert.match(await huda.textContent("#board"), /You/);
+const questionLink = await huda.locator('#question input[aria-label^="Send the question"]').inputValue();
+const boardLink = await huda.locator('#question input[aria-label^="Send the board"]').inputValue();
+const boardPayload = Buffer.from(boardLink.split("#sourced1.")[1], "base64url").toString("utf8");
+assert.ok(boardPayload.includes("Huda") && boardPayload.includes("week 3 lecture"));
+for (const hidden of ["legitimate", "consent", "My answer"]) assert.ok(!boardPayload.includes(hidden), `the board link must not carry "${hidden}"`);
+
+const idris = await person(await browser.newContext(), "Idris", questionLink);
+assert.match(await idris.textContent("#question-text"), /week 3 lecture/);
+assert.match(await idris.textContent("#question"), /Nobody yet/);
+await idris.fill("#answer-text", "Legitimate interest needs a balancing test, I think I can explain it.");
+await idris.click('#question button:has-text("Keep my answer")');
+assert.equal(await idris.locator("#board [data-board]").count(), 0, "an answer kept without the tick is on no board");
+assert.equal(await idris.locator("#others [data-offer]").count(), 0);
+
+await idris.goto("about:blank");
+await idris.goto(boardLink);
+assert.equal(await idris.textContent("#board [data-board] > div"), "Huda");
+assert.ok(!(await idris.textContent("body")).includes("cannot tell"), "the board shows a name and no answer");
+await idris.click('#board button:has-text("Ask to see their answer")');
+await huda.fill("#code-text", await linkIn(idris, "#others [data-seen]"));
+await huda.click("#code-form button");
+await huda.click('#others button:has-text("Yes, share it with Idris")');
+await idris.goto("about:blank");
+await idris.goto(await linkIn(huda, "#others [data-offer]"));
+assert.match(await idris.textContent("#others [data-seen]"), /I still cannot tell legitimate interest apart from consent\./);
+assert.match(await idris.textContent("#board"), /Said yes to you/);
+
+// Idris decides later to be on the board too. His link reaches Huda, and the board she passes on has both.
+await idris.click("#answer-open-later");
+await huda.fill("#code-text", await linkIn(idris, "#others [data-offer]"));
+await huda.click("#code-form button");
+assert.equal(await huda.locator("#board [data-board]").count(), 2);
+const board2 = await huda.locator('#question input[aria-label^="Send the board"]').inputValue();
+assert.ok(!Buffer.from(board2.split("#sourced1.")[1], "base64url").toString("utf8").includes("balancing"));
+const jana = await person(await browser.newContext(), "Jana", board2);
+assert.deepEqual((await jana.locator("#board [data-board] > div:first-child").allTextContents()).sort(), ["Huda", "Idris"]);
+assert.match(await jana.textContent("#notice"), /2 people open/);
+assert.ok(!(await jana.textContent("body")).includes("balancing"));
+await huda.reload();
+assert.match(await huda.textContent("#question-text"), /week 3 lecture/, "the question survives a reload");
+await huda.screenshot({ path: process.env.SHOT_DIR ? join(process.env.SHOT_DIR, "playground-question.png") : "/tmp/playground-question.png", fullPage: true });
+for (const p of [huda, idris, jana]) assert.equal(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, "no sideways scroll");
+
 // ---- pasted markup stays text ----
 await keepClaim(one, '<img src=x onerror="document.title=1"> <b>bold</b> words here', "words here", "<script>document.title=2<\/script>", "<i>x</i>");
 assert.equal(await one.evaluate(() => document.querySelectorAll("#app img, #app b, #app i, #app script").length), 0);

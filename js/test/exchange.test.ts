@@ -116,3 +116,76 @@ test("pasted codes are checked", () => {
   assert.equal(decoded.card, undefined);
   assert.deepEqual(decodeMessage("  " + encodeMessage(offer) + "\n"), offer);
 });
+
+import { BOARD_LIMIT, makeBoard, makeQuestion, questionId } from "../src/sourced-exchange.ts";
+import type { Board } from "../src/sourced-exchange.ts";
+
+/** A person who has answered the question, said yes to their answer, and said it may be shared. */
+function answered(name: string, questionText: string, answer: string): SourcedRecord {
+  const r = new SourcedRecord({ device: "test" });
+  r.addSource({ id: "answer", text: answer, origin: "My answer" });
+  const cut = r.cutQuote("answer", answer);
+  r.addClaim({ id: "a", label: questionText, wording: "My answer", quotes: cut.quotes.map((q) => q.id), judge: "person" });
+  r.review("a", name, "person", "confirmed");
+  r.setUse("a", "project", name);
+  return r;
+}
+
+test("a question is the same question wherever it is typed", () => {
+  const q = makeQuestion("  What did you learn   this week? ", "Amal");
+  assert.equal(q.text, "What did you learn this week?");
+  assert.equal(q.id, questionId("what did you learn this week?"));
+  assert.match(q.id, /^q_[0-9a-f]{12}$/);
+  assert.notEqual(q.id, questionId("What did you learn this year?"));
+  assert.deepEqual(decodeMessage(encodeMessage(q)), q);
+  assert.throws(() => makeQuestion("", "Amal"), SourcedError);
+  assert.throws(() => makeQuestion("x".repeat(201), "Amal"), /at most 200/);
+  // A code cannot pass one question off under another's id.
+  const forged = { ...q, id: questionId("something else") };
+  assert.equal((decodeMessage("sourced1." + btoa(JSON.stringify(forged))) as any).id, q.id);
+});
+
+test("a board says who is open on a question and carries none of their words", () => {
+  const q = makeQuestion("What did you learn this week?", "Amal");
+  const amalRecord = answered("Amal", q.text, "Grafting works best in early spring, my aunt showed me.");
+  const bilalRecord = answered("Bilal", q.text, "I learned to say no to a second project.");
+  const a = makeOffer(amalRecord, "a", "Amal", q);
+  const b = makeOffer(bilalRecord, "a", "Bilal", q);
+  assert.equal(a.offer.question, q.id);
+  assert.deepEqual(decodeMessage(encodeMessage(a.offer)), a.offer);
+
+  const other = makeQuestion("Something else?", "Amal");
+  const offTopic = makeOffer(answered("Carla", other.text, "Elsewhere."), "a", "Carla", other);
+  const board = makeBoard(q, [a.offer, b.offer, offTopic.offer, a.offer]);
+  assert.deepEqual(board.offers.map((o) => o.from).sort(), ["Amal", "Bilal"]);
+
+  const code = encodeMessage(board);
+  const carried = Buffer.from(code.slice("sourced1.".length), "base64url").toString("utf8");
+  for (const hidden of ["Grafting", "aunt", "second project", "My answer"]) assert.ok(!carried.includes(hidden), hidden);
+  const back = decodeMessage(code) as Board;
+  assert.deepEqual(back.question, q);
+  assert.deepEqual(back.offers.map((o) => [o.id, o.from, o.label, o.question, o.fingerprint]).sort(), board.offers.map((o) => [o.id, o.from, o.label, o.question, o.fingerprint]).sort());
+
+  // The handshake from the board is the same one: ask, yes, and the words arrive and check out.
+  const fromBoard = back.offers.find((o) => o.from === "Amal")!;
+  const release = makeRelease(amalRecord, a.offer, a.keep, makeAsk(fromBoard, "Bilal"));
+  assert.ok(releaseMatchesOffer(fromBoard, release));
+  assert.equal(release.card.quotes[0].text, "Grafting works best in early spring, my aunt showed me.");
+  assert.equal(receiveRelease(bilalRecord, fromBoard, release, "Bilal").encounter.maker, "Amal");
+
+  // An offer can only go on the question its claim answers.
+  assert.throws(() => makeOffer(amalRecord, "a", "Amal", other), /not an answer/);
+});
+
+test("a board keeps one offer per person and stays small enough for a link", () => {
+  const q = makeQuestion("What did you learn this week?", "Amal");
+  const offers: Offer[] = [];
+  for (let i = 0; i < BOARD_LIMIT + 5; i++) offers.push(makeOffer(answered(`Person ${i}`, q.text, `Answer ${i}`), "a", `Person ${i}`, q).offer);
+  const board = makeBoard(q, offers);
+  assert.equal(board.offers.length, BOARD_LIMIT);
+  assert.ok(encodeMessage(board).length < 8000, String(encodeMessage(board).length));
+  const tooMany = { ...board, offers: [...board.offers, ...board.offers] };
+  assert.throws(() => decodeMessage("sourced1." + Buffer.from(JSON.stringify(tooMany)).toString("base64url")), /damaged/);
+  const badOffer = { ...board, offers: [{ id: "__proto__", from: "X", fingerprint: "0".repeat(64) }] };
+  assert.throws(() => decodeMessage("sourced1." + Buffer.from(JSON.stringify(badOffer)).toString("base64url")), /names no offer/);
+});

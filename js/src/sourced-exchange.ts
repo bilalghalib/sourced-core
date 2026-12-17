@@ -11,7 +11,11 @@
  *
  * Each message is plain data and can be carried as a short code (copy, paste) with no server in between.
  * The codes are not encrypted and not signed: whoever holds a release code can read it, and a name is
- * whatever its sender typed. This is the handshake only. Finding who to offer to is a different piece.
+ * whatever its sender typed.
+ *
+ * Finding who to offer to starts from a question. Everyone who answers the same question has the same topic,
+ * so nothing has to read anyone's text to match them. A Question names the topic; an offer may say which
+ * question it answers; a Board is a question with the offers made on it, and still carries none of the words.
  */
 
 import { SourcedError, randomHex, sha256Hex } from "./sourced-record.ts";
@@ -24,6 +28,27 @@ export interface Offer {
   from: string;
   label: string;
   fingerprint: string;
+  made_at: string;
+  /** The id of the question this answers, when it answers one. */
+  question?: string;
+}
+
+/** A question people answer. Its id is made from its words, so the same question is the same everywhere. */
+export interface Question {
+  kind: "sourced-question";
+  v: 1;
+  id: string;
+  text: string;
+  from: string;
+  made_at: string;
+}
+
+/** A question and the offers made on it: who is open, and nothing they wrote. */
+export interface Board {
+  kind: "sourced-board";
+  v: 1;
+  question: Question;
+  offers: Offer[];
   made_at: string;
 }
 
@@ -63,7 +88,10 @@ export interface Release {
   made_at: string;
 }
 
-export type ExchangeMessage = Offer | Ask | Release;
+export type ExchangeMessage = Offer | Ask | Release | Question | Board;
+
+/** The most offers one board carries, so its code still fits in a link. */
+export const BOARD_LIMIT = 30;
 
 const CODE_PREFIX = "sourced1.";
 const MAX_CODE_LENGTH = 200_000;
@@ -110,15 +138,44 @@ function shareableCard(record: SourcedRecord, claimId: string, from: string): Sh
 }
 
 /** Step 1. A offers a claim: the label goes out, the words stay home. */
-export function makeOffer(record: SourcedRecord, claimId: string, from: string): { offer: Offer; keep: OfferKeep } {
+export function makeOffer(record: SourcedRecord, claimId: string, from: string, question?: Question): { offer: Offer; keep: OfferKeep } {
   checkedText(from, "Your name", 80);
   const card = shareableCard(record, claimId, from);
+  if (question && card.label !== question.text) throw new SourcedError("This claim is not an answer to that question.");
   const salt = randomHex(32);
   const id = "o_" + randomHex(12);
-  return {
-    offer: { kind: "sourced-offer", v: 1, id, from, label: card.label, fingerprint: cardFingerprint(salt, card), made_at: exchangeStamp() },
-    keep: { offer_id: id, claim_id: claimId, salt },
-  };
+  const offer: Offer = { kind: "sourced-offer", v: 1, id, from, label: card.label, fingerprint: cardFingerprint(salt, card), made_at: exchangeStamp() };
+  if (question) offer.question = question.id;
+  return { offer, keep: { offer_id: id, claim_id: claimId, salt } };
+}
+
+/** The longest question, in characters. A question is also the label of every answer to it. */
+export const QUESTION_MAX = 200;
+
+/** The id of a question, made from its words with spaces and capitals evened out. */
+export function questionId(text: string): string {
+  return "q_" + sha256Hex(text.trim().replace(/\s+/g, " ").toLowerCase()).slice(0, 12);
+}
+
+/** A question to put to people. Whoever answers it can offer their answer on it. */
+export function makeQuestion(text: string, from: string): Question {
+  checkedText(from, "Your name", 80);
+  const clean = checkedText(text, "The question", 2000).trim().replace(/\s+/g, " ");
+  if (clean.length > QUESTION_MAX) throw new SourcedError(`A question can be at most ${QUESTION_MAX} characters.`);
+  return { kind: "sourced-question", v: 1, id: questionId(clean), text: clean, from, made_at: exchangeStamp() };
+}
+
+/**
+ * The board for a question: the offers made on it, newest first, one per person, at most BOARD_LIMIT.
+ * Offers on other questions are left out. Like each offer, the board carries no one's words.
+ */
+export function makeBoard(question: Question, offers: Offer[]): Board {
+  const byPerson = new Map<string, Offer>();
+  for (const o of [...offers].sort((a, b) => (a.made_at < b.made_at ? 1 : a.made_at > b.made_at ? -1 : 0))) {
+    if (o.question !== question.id || o.label !== question.text) continue;
+    if (!byPerson.has(o.from)) byPerson.set(o.from, o);
+  }
+  return { kind: "sourced-board", v: 1, question, offers: [...byPerson.values()].slice(0, BOARD_LIMIT), made_at: exchangeStamp() };
 }
 
 /** Step 2. B asks to see what was offered. */
@@ -168,7 +225,30 @@ function fromBase64Url(code: string): string {
 
 /** A message as a code a person can copy and paste. */
 export function encodeMessage(message: ExchangeMessage): string {
+  if (message.kind === "sourced-board") {
+    const offers = message.offers.map(({ id, from, fingerprint, made_at }) => ({ id, from, fingerprint, made_at }));
+    return CODE_PREFIX + toBase64Url(JSON.stringify({ ...message, offers }));
+  }
   return CODE_PREFIX + toBase64Url(JSON.stringify(message));
+}
+
+function checkedOffer(m: any, made_at: string): Offer {
+  if (!m || typeof m !== "object") throw new SourcedError("This code is damaged. Copy it again, all of it.");
+  if (typeof m.fingerprint !== "string" || !/^[0-9a-f]{64}$/.test(m.fingerprint)) throw new SourcedError("This offer has no fingerprint.");
+  const offer: Offer = { kind: "sourced-offer", v: 1, id: checkedOfferId(m.id), from: checkedText(m.from, "sender", 80), label: checkedText(m.label, "label", 200), fingerprint: m.fingerprint, made_at };
+  if (m.question !== undefined) {
+    if (typeof m.question !== "string" || !/^q_[0-9a-f]{12}$/.test(m.question)) throw new SourcedError("This offer names no question.");
+    offer.question = m.question;
+  }
+  return offer;
+}
+
+/** A question from outside. Its id is worked out again from its words, so a code cannot pass one question off as another. */
+function checkedQuestion(m: any, made_at: string): Question {
+  if (!m || typeof m !== "object") throw new SourcedError("This code is damaged. Copy it again, all of it.");
+  const text = checkedText(m.text, "The question", QUESTION_MAX);
+  if (text !== text.trim().replace(/\s+/g, " ")) throw new SourcedError("This question is damaged. Copy it again, all of it.");
+  return { kind: "sourced-question", v: 1, id: questionId(text), text, from: checkedText(m.from, "sender", 80), made_at };
 }
 
 /** Read a pasted code. Everything in it is checked, because it comes from outside. */
@@ -184,8 +264,15 @@ export function decodeMessage(code: string): ExchangeMessage {
   if (!m || typeof m !== "object" || m.v !== 1) throw new SourcedError("This code is from a version this page does not read.");
   const made_at = typeof m.made_at === "string" ? m.made_at.slice(0, 40) : "";
   if (m.kind === "sourced-offer") {
-    if (typeof m.fingerprint !== "string" || !/^[0-9a-f]{64}$/.test(m.fingerprint)) throw new SourcedError("This offer has no fingerprint.");
-    return { kind: "sourced-offer", v: 1, id: checkedOfferId(m.id), from: checkedText(m.from, "sender", 80), label: checkedText(m.label, "label", 200), fingerprint: m.fingerprint, made_at };
+    return checkedOffer(m, made_at);
+  }
+  if (m.kind === "sourced-question") return checkedQuestion(m, made_at);
+  if (m.kind === "sourced-board") {
+    if (!Array.isArray(m.offers) || m.offers.length > BOARD_LIMIT) throw new SourcedError("This board is damaged. Copy it again, all of it.");
+    const question = checkedQuestion(m.question, typeof m.question?.made_at === "string" ? m.question.made_at.slice(0, 40) : "");
+    // On a board every offer answers the board's question, so the code leaves each offer's label out.
+    const offers = m.offers.map((o: any) => checkedOffer({ ...o, label: question.text, question: question.id }, typeof o?.made_at === "string" ? o.made_at.slice(0, 40) : ""));
+    return { kind: "sourced-board", v: 1, question, offers, made_at };
   }
   if (m.kind === "sourced-ask") {
     return { kind: "sourced-ask", v: 1, offer_id: checkedOfferId(m.offer_id), from: checkedText(m.from, "sender", 80), to: checkedText(m.to, "receiver", 80), made_at };

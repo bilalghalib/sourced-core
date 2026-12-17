@@ -43,6 +43,8 @@ Positions in the file count whole characters, as Python does, so an emoji in a s
 ## Two people
 
 `makeOffer`, `makeAsk`, `makeRelease` and `receiveRelease` are the both-say-yes handshake the playground uses.
+`makeQuestion` and `makeBoard` are how people find each other first: a question is the shared topic, and its board
+lists who is open on it without any of their answers. A board travels as a link; there is no hosted board yet.
 An offer carries a claim's label and a sealed fingerprint, and none of its words. See
 `src/sourced-exchange.ts` for what it does and does not protect.
 
