@@ -1,0 +1,696 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sourced playground</title>
+<meta name="description" content="Paste a text, paste a quote, and see whether the quote is really in the text. Everything stays in this browser.">
+<style>
+  :root {
+    --bg: #fbfaf7; --card: #ffffff; --ink: #1d1c1a; --soft: #5e5b55; --line: #dedad2;
+    --accent: #1f5f5b; --accent-ink: #ffffff; --mark: #ffe9a8;
+    --good: #1f6b3a; --good-bg: #e4f3e8; --warn: #8a5a00; --warn-bg: #fdf0d2; --bad: #9a2a22; --bad-bg: #fbe4e1;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #171716; --card: #20201e; --ink: #ecebe6; --soft: #a9a69e; --line: #3a3935;
+      --accent: #7fcfc8; --accent-ink: #10201f; --mark: #6b5514;
+      --good: #8fd6a6; --good-bg: #1c3324; --warn: #f0c76a; --warn-bg: #3a2f12; --bad: #f2a199; --bad-bg: #3d1e1b;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Arabic", sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 28px 18px 80px; }
+  h1 { font-size: 1.7rem; margin: 0 0 6px; }
+  h2 { font-size: 1.15rem; margin: 0 0 10px; }
+  p { margin: 0 0 12px; }
+  .soft { color: var(--soft); }
+  .small { font-size: 0.9rem; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; margin-top: 18px; }
+  .step { display: inline-block; min-width: 1.7em; height: 1.7em; line-height: 1.7em; text-align: center; border-radius: 50%; background: var(--accent); color: var(--accent-ink); font-weight: 600; margin-inline-end: 8px; font-size: 0.9rem; }
+  label { display: block; font-weight: 600; margin: 10px 0 4px; }
+  input[type=text], textarea, select { width: 100%; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; }
+  textarea { min-height: 120px; resize: vertical; }
+  textarea.short { min-height: 64px; }
+  input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  button { font: inherit; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--ink); padding: 8px 14px; cursor: pointer; min-height: 42px; }
+  button.main { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+  button.link { border: 0; background: none; color: var(--accent); padding: 4px 0; min-height: 0; text-decoration: underline; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; align-items: center; }
+  .verdict { border-radius: 10px; padding: 12px 14px; margin-top: 14px; }
+  .verdict strong { display: block; margin-bottom: 2px; }
+  .verdict.good { background: var(--good-bg); color: var(--good); }
+  .verdict.warn { background: var(--warn-bg); color: var(--warn); }
+  .verdict.bad { background: var(--bad-bg); color: var(--bad); }
+  .passage { border-inline-start: 3px solid var(--line); padding: 4px 12px; margin: 12px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  mark { background: var(--mark); color: inherit; border-radius: 3px; padding: 1px 0; }
+  .pair { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 10px 0; }
+  .pair dt { color: var(--soft); }
+  .pair dd { margin: 0; overflow-wrap: anywhere; }
+  .card { border: 1px solid var(--line); border-radius: 10px; padding: 14px; margin-top: 12px; }
+  .tag { display: inline-block; border-radius: 999px; padding: 1px 10px; font-size: 0.85rem; font-weight: 600; }
+  .tag.guess { background: var(--warn-bg); color: var(--warn); }
+  .tag.yes { background: var(--good-bg); color: var(--good); }
+  .tag.no { background: var(--bad-bg); color: var(--bad); }
+  .wording { font-size: 1.05rem; font-weight: 600; margin: 8px 0 4px; overflow-wrap: anywhere; }
+  .struck { text-decoration: line-through; color: var(--soft); font-weight: 400; }
+  ul.history { margin: 8px 0 0; padding-inline-start: 20px; }
+  [hidden] { display: none !important; }
+  footer { margin-top: 26px; }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Sourced playground</h1>
+  <p>Paste a text, paste a quote from it, and see whether the quote is really in the text. Then say what you take it to mean, and say yes to it or correct it.</p>
+  <p class="soft small">Everything you put here stays in this browser, in its local storage. Nothing is sent anywhere, and the page works offline once it has loaded. This is a small part of <a href="https://github.com/bilalghalib/sourced-core">sourced-core</a> to try by hand: it runs the same quote check, and a simple record of guesses and reviews. The full library is in Python and keeps its record in one SQLite file.</p>
+
+  <section aria-labelledby="h-source">
+    <h2 id="h-source"><span class="step">1</span>A source</h2>
+    <p class="soft small">Something someone actually said or wrote: a message, a paragraph, a transcript.</p>
+    <div id="source-pick" hidden>
+      <label for="source-select">Your sources</label>
+      <select id="source-select"></select>
+      <div class="passage" id="source-view" dir="auto"></div>
+      <button class="link" id="source-new" type="button">Add another source</button>
+    </div>
+    <form id="source-form">
+      <label for="source-title">Name</label>
+      <input type="text" id="source-title" dir="auto" maxlength="120" placeholder="For example: message to Sara, Tuesday">
+      <label for="source-text">Text</label>
+      <textarea id="source-text" dir="auto" required></textarea>
+      <div class="row">
+        <button class="main" type="submit">Keep this source</button>
+        <button type="button" id="source-example">Use an example</button>
+        <button type="button" id="source-cancel" hidden>Cancel</button>
+      </div>
+      <p class="soft small" style="margin-top:10px">A kept source cannot be edited afterwards, because quotes are cut from it.</p>
+    </form>
+  </section>
+
+  <section aria-labelledby="h-quote" id="quote-section" hidden>
+    <h2 id="h-quote"><span class="step">2</span>A quote</h2>
+    <p class="soft small">Type or paste the words you think the source says. Try changing a word, dropping the vowel marks from Arabic, or cutting a word in half.</p>
+    <form id="quote-form">
+      <label for="quote-text">Quote</label>
+      <textarea id="quote-text" class="short" dir="auto" required></textarea>
+      <div class="row"><button class="main" type="submit">Check the quote</button></div>
+    </form>
+    <div id="result" aria-live="polite"></div>
+  </section>
+
+  <section aria-labelledby="h-record" id="record-section" hidden>
+    <h2 id="h-record"><span class="step">3</span>Your record</h2>
+    <p class="soft small">A guess stays a guess until you say yes. You can also correct its wording or take it back. Every review is kept in order and none is erased.</p>
+    <div id="record"></div>
+  </section>
+
+  <footer class="soft small">
+    <div class="row">
+      <button type="button" id="export">Download my record as a file</button>
+      <button type="button" id="clear">Clear everything in this browser</button>
+    </div>
+    <p style="margin-top:14px">sourced-core is open source under the MIT licence: <a href="https://github.com/bilalghalib/sourced-core">github.com/bilalghalib/sourced-core</a>.</p>
+  </footer>
+</main>
+
+<script type="module">
+// BEGIN quote check (generated from ts/sourced-quote-check.ts by playground/build.mjs; do not edit here)
+/**
+ * TypeScript twin of `sourced_core.check` — held to the same `quote_check_cases.json` test suite.
+ *
+ * Five deterministic outcomes:
+ *   1. `exact`      — verbatim substring (or collapsed whitespace only)
+ *   2. `normalised` — 100% identical word sequence; only case, punctuation, or apostrophe style differed
+ *   3. `stitched`   — `...` or `…` joining 2+ non-adjacent passages; split into 2+ cut quotes
+ *   4. `near`       — added/dropped/substituted word (similarity >= nearFloor); cut from source with diff
+ *   5. `not_found`  — similarity < nearFloor or empty; refused
+ */
+
+const CONTEXT_CHARS = 32;
+const DEFAULT_NEAR_FLOOR = 0.75;
+const ELLIPSIS_RE = /\s*(?:\.\.\.|…)\s*/;
+// Marks that sit on a letter (Arabic harakat, accents typed separately) and invisible direction or joining
+// marks stay inside the word, so a cut never drops them and a word is never split at them.
+const IGNORABLE = "\u00ad\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff\u0640";
+const INSIDE = `[\\p{L}\\p{N}\\p{M}${IGNORABLE}]`;
+const WORD_RE = new RegExp(`[\\p{L}\\p{N}]${INSIDE}*(?:['’][\\p{L}\\p{N}]${INSIDE}*)*`, "gu");
+const IGNORABLE_RE = new RegExp(`[${IGNORABLE}]`, "gu");
+// Arabic tashkeel and Quranic reading marks: the same words with them or without. Hamza and madda marks stay.
+const TASHKEEL_RE = /[\u0610-\u061a\u064b-\u0652\u0656-\u065f\u0670\u06d6-\u06dc\u06df-\u06e4\u06e7\u06e8\u06ea-\u06ed\u08d3-\u08e1\u08e3-\u08ff]/gu;
+const NO_SPACE_SCRIPT_RE = /[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\u{20000}-\u{2fa1f}]/u;
+const MAX_OCCURRENCES = 2000;
+
+function tokenizeWithSpans(text        )              {
+  const out              = [];
+  for (const m of text.matchAll(WORD_RE)) {
+    const raw = m[0];
+    const norm = raw.replace(IGNORABLE_RE, "").replace(TASHKEEL_RE, "").toLowerCase().normalize("NFC").replace(/[^\p{L}\p{N}\p{M}]+/gu, "");
+    if (norm && m.index !== undefined) {
+      out.push({ norm, start: m.index, end: m.index + raw.length });
+    }
+  }
+  return out;
+}
+
+/** Widen a span so it never starts or stops inside a word ("I can" is not a quote from "I cannot"). */
+function wholeWordSpan(text        , start        , end        , tokens             )                   {
+  let s = start;
+  let e = end;
+  for (const t of tokens) {
+    if (t.start >= end) break;
+    if (t.start < start && start < t.end && !NO_SPACE_SCRIPT_RE.test(text.slice(start - 1, start + 2))) s = t.start;
+    if (t.start < end && end < t.end && !NO_SPACE_SCRIPT_RE.test(text.slice(end - 1, end + 2))) e = t.end;
+  }
+  return [s, e];
+}
+
+function similarity(a        , b        )         {
+  if (a === b) return 1.0;
+  if (!a.length || !b.length) return 0.0;
+  // Indel similarity: (|a| + |b| - levenshtein_indel) / (|a| + |b|), matching rapidfuzz.fuzz.ratio
+  const n = a.length;
+  const m = b.length;
+  let prev = new Uint16Array(m + 1);
+  let curr = new Uint16Array(m + 1);
+  for (let i = 1; i <= n; i++) {
+    const ca = a.charCodeAt(i - 1);
+    for (let j = 1; j <= m; j++) {
+      curr[j] = ca === b.charCodeAt(j - 1) ? prev[j - 1] + 1 : Math.max(prev[j], curr[j - 1]);
+    }
+    const tmp = prev;
+    prev = curr;
+    curr = tmp;
+    curr.fill(0);
+  }
+  const lcs = prev[m];
+  return (2 * lcs) / (n + m);
+}
+
+function hydrateWordTimings(sourceText        , words               )              {
+  if (!words || !words.length) return [];
+  const mapped              = [];
+  let cursor = 0;
+  const lowerSrc = sourceText.toLowerCase();
+  for (const w of words) {
+    let idx = sourceText.indexOf(w.text, cursor);
+    if (idx === -1) {
+      idx = lowerSrc.indexOf(w.text.trim().toLowerCase(), cursor);
+    }
+    if (idx === -1) continue;
+    const end = idx + w.text.length;
+    mapped.push({ cStart: idx, cEnd: end, tStartSec: w.start / 1000, tEndSec: w.end / 1000 });
+    cursor = end;
+  }
+  return mapped;
+}
+
+function buildCutQuote(
+  sourceText        ,
+  startChar        ,
+  endChar        ,
+  matchKind           ,
+  diff        ,
+  timedSpans
+)           {
+  let startSec                = null;
+  let endSec                = null;
+  if (timedSpans.length) {
+    const ov = timedSpans.filter((t) => t.cEnd > startChar && t.cStart < endChar);
+    if (ov.length) {
+      startSec = Math.round(ov[0].tStartSec * 1000) / 1000;
+      endSec = Math.round(ov[ov.length - 1].tEndSec * 1000) / 1000;
+    }
+  }
+  return {
+    start_char: startChar,
+    end_char: endChar,
+    text: sourceText.slice(startChar, endChar),
+    before: sourceText.slice(Math.max(0, startChar - CONTEXT_CHARS), startChar),
+    after: sourceText.slice(endChar, endChar + CONTEXT_CHARS),
+    start_sec: startSec,
+    end_sec: endSec,
+    match_kind: matchKind,
+    diff,
+  };
+}
+
+function checkSingleSpan(
+  sourceText        ,
+  proposed        ,
+  srcTokens             ,
+  timedSpans             ,
+  nearFloor
+)                   {
+  const clean = proposed.trim();
+  if (!clean) return { outcome: "not_found", quotes: [], similarity: 0, diff: "", proposed };
+
+  const hits           = [];
+  for (let idx = sourceText.indexOf(clean); idx !== -1 && hits.length < MAX_OCCURRENCES; idx = sourceText.indexOf(clean, idx + 1)) {
+    hits.push(idx);
+  }
+  for (const idx of hits) {
+    const [w0, w1] = wholeWordSpan(sourceText, idx, idx + clean.length, srcTokens);
+    if (w0 === idx && w1 === idx + clean.length) {
+      return {
+        outcome: "exact",
+        quotes: [buildCutQuote(sourceText, idx, idx + clean.length, "exact", "", timedSpans)],
+        similarity: 1.0,
+        diff: "",
+        proposed,
+      };
+    }
+  }
+  if (hits.length) {
+    const [w0, w1] = wholeWordSpan(sourceText, hits[0], hits[0] + clean.length, srcTokens);
+    const actual = sourceText.slice(w0, w1);
+    const diffStr = `proposed="${clean}" | source="${actual}"`;
+    return {
+      outcome: "near",
+      quotes: [buildCutQuote(sourceText, w0, w1, "near", diffStr, timedSpans)],
+      similarity: Math.round(similarity(clean, actual) * 10000) / 10000,
+      diff: diffStr,
+      proposed,
+    };
+  }
+
+  const pToks = tokenizeWithSpans(clean).map((t) => t.norm);
+  if (!pToks.length || !srcTokens.length) {
+    return { outcome: "not_found", quotes: [], similarity: 0, diff: "", proposed };
+  }
+  const sWords = srcTokens.map((t) => t.norm);
+  const plen = pToks.length;
+
+  for (let i = 0; i <= sWords.length - plen; i++) {
+    if (sWords[i] === pToks[0]) {
+      let allMatch = true;
+      for (let k = 1; k < plen; k++) {
+        if (sWords[i + k] !== pToks[k]) {
+          allMatch = false;
+          break;
+        }
+      }
+      if (allMatch) {
+        const cStart = srcTokens[i].start;
+        let cEnd = srcTokens[i + plen - 1].end;
+        if (cEnd < sourceText.length && ".?!\"'".includes(sourceText[cEnd])) cEnd += 1;
+        return {
+          outcome: "normalised",
+          quotes: [buildCutQuote(sourceText, cStart, cEnd, "normalised", "", timedSpans)],
+          similarity: 1.0,
+          diff: "",
+          proposed,
+        };
+      }
+    }
+  }
+
+  // Near match via bigram candidates + sliding window
+  const candidates = new Set        ();
+  if (plen >= 2) {
+    const bigrams = new Set        ();
+    for (let j = 0; j < plen - 1; j++) bigrams.add(`${pToks[j]}\u0000${pToks[j + 1]}`);
+    for (let i = 0; i < sWords.length - 1; i++) {
+      if (bigrams.has(`${sWords[i]}\u0000${sWords[i + 1]}`)) candidates.add(Math.max(0, i - 3));
+    }
+  }
+  if (!candidates.size) {
+    const pSet = new Set(pToks);
+    for (let i = 0; i < sWords.length; i++) {
+      if (pSet.has(sWords[i])) candidates.add(Math.max(0, i - 2));
+    }
+  }
+
+  const pJoined = pToks.join(" ");
+  let bestScore = 0;
+  let bestSpan                          = null;
+
+  for (const startI of Array.from(candidates).sort((a, b) => a - b)) {
+    const maxEnd = Math.min(sWords.length, startI + Math.ceil(plen * 1.3) + 5);
+    const minLen = Math.max(1, plen - 2);
+    for (let sIdx = startI; sIdx < Math.min(maxEnd, startI + 5); sIdx++) {
+      for (let len = minLen; len <= plen + 3 && sIdx + len <= maxEnd; len++) {
+        const candStr = sWords.slice(sIdx, sIdx + len).join(" ");
+        const sc = similarity(pJoined, candStr);
+        if (sc > bestScore) {
+          bestScore = sc;
+          const cStart = srcTokens[sIdx].start;
+          let cEnd = srcTokens[sIdx + len - 1].end;
+          if (cEnd < sourceText.length && ".?!".includes(sourceText[cEnd])) cEnd += 1;
+          bestSpan = [cStart, cEnd];
+        }
+      }
+    }
+  }
+
+  if (bestSpan && bestScore >= nearFloor) {
+    const actual = sourceText.slice(bestSpan[0], bestSpan[1]);
+    const diffStr = `proposed="${clean}" | source="${actual}"`;
+    return {
+      outcome: "near",
+      quotes: [buildCutQuote(sourceText, bestSpan[0], bestSpan[1], "near", diffStr, timedSpans)],
+      similarity: Math.round(bestScore * 10000) / 10000,
+      diff: diffStr,
+      proposed,
+    };
+  }
+  return { outcome: "not_found", quotes: [], similarity: Math.round(bestScore * 10000) / 10000, diff: "", proposed };
+}
+
+function checkQuote(
+  sourceText        ,
+  proposed        ,
+  words               ,
+  nearFloor         = DEFAULT_NEAR_FLOOR
+)                   {
+  const clean = proposed.trim();
+  if (!clean) return { outcome: "not_found", quotes: [], similarity: 0, diff: "", proposed };
+
+  const srcTokens = tokenizeWithSpans(sourceText);
+  const timedSpans = hydrateWordTimings(sourceText, words);
+
+  if ((clean.includes("...") || clean.includes("…")) && !sourceText.includes(clean)) {
+    const parts = clean.split(ELLIPSIS_RE).map((p) => p.trim()).filter(Boolean);
+    if (parts.length >= 2) {
+      const subs = parts.map((part) => checkSingleSpan(sourceText, part, srcTokens, timedSpans, nearFloor));
+      if (subs.some((r) => r.outcome === "not_found")) {
+        return { outcome: "not_found", quotes: [], similarity: 0, diff: "", proposed };
+      }
+      const allQuotes = subs.flatMap((r) => r.quotes);
+      if (subs.some((r) => r.outcome === "near")) {
+        return {
+          outcome: "near",
+          quotes: allQuotes,
+          similarity: Math.min(...subs.map((r) => r.similarity)),
+          diff: `[stitched+near] ${subs.map((r) => r.diff || r.quotes[0]?.text || "").join(" | ")}`,
+          proposed,
+        };
+      }
+      return {
+        outcome: "stitched",
+        quotes: allQuotes,
+        similarity: 1.0,
+        diff: `Split stitched quote into ${allQuotes.length} separate quotes.`,
+        proposed,
+      };
+    }
+  }
+
+  return checkSingleSpan(sourceText, clean, srcTokens, timedSpans, nearFloor);
+}
+// END quote check
+
+// ---------------------------------------------------------------------------------------------------------------
+// The playground: a small record kept in this browser's local storage. Its rules follow sourced-core:
+// quotes are cut from the source text, a claim is a guess until a person reviews it, reviews are only ever added,
+// a "yes" after a correction keeps the corrected wording, and a withdrawn claim stays withdrawn until reviewed again.
+
+const KEY = "sourced-playground-v1";
+const EXAMPLE = {
+  title: "Example: message about Friday",
+  text: "I can meet Friday this week. After that I am travelling, so I cannot promise anything until the end of the month.",
+  quote: "I can meet Friday",
+};
+
+function emptyRecord() {
+  return { version: 1, sources: [], quotes: [], claims: [], reviews: [] };
+}
+
+function load() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(KEY) || "null");
+    if (raw && raw.version === 1 && Array.isArray(raw.sources) && Array.isArray(raw.quotes) && Array.isArray(raw.claims) && Array.isArray(raw.reviews)) return raw;
+  } catch (err) {
+    console.warn("could not read the saved record", err);
+  }
+  return emptyRecord();
+}
+
+let record = load();
+let storageWorks = true;
+
+function save() {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(record));
+  } catch (err) {
+    storageWorks = false;
+    console.warn("could not save the record", err);
+  }
+}
+
+function newId(prefix) {
+  const part = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now()).replace(/-/g, "").slice(0, 12);
+  return `${prefix}_${part}`;
+}
+
+function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") node.className = v;
+    else if (k === "text") node.textContent = v;
+    else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else if (v === true) node.setAttribute(k, "");
+    else if (v !== false && v != null) node.setAttribute(k, v);
+  }
+  for (const c of children) if (c != null) node.append(c);
+  return node;
+}
+
+const $ = (id) => document.getElementById(id);
+
+/** The standing of a claim, worked out from its reviews in order. */
+function standing(claim) {
+  let state = "guess";
+  let wording = claim.wording;
+  for (const r of record.reviews) {
+    if (r.claim_id !== claim.id) continue;
+    if (r.decision === "corrected") { state = "yes"; wording = r.corrected_value; }
+    else if (r.decision === "confirmed") { state = "yes"; }
+    else if (r.decision === "withdrawn") { state = "withdrawn"; }
+  }
+  return { state, wording };
+}
+
+function review(claimId, decision, correctedValue = "") {
+  if (decision === "confirmed" && correctedValue) throw new Error("a yes carries no new wording: send a correction");
+  if (decision === "corrected" && !correctedValue.trim()) throw new Error("a correction needs its wording");
+  record.reviews.push({ claim_id: claimId, decision, corrected_value: correctedValue.trim(), at: new Date().toISOString() });
+  save();
+}
+
+// ---- sources ------------------------------------------------------------------------------------------------
+
+let currentSourceId = record.sources.length ? record.sources[record.sources.length - 1].id : null;
+
+function currentSource() {
+  return record.sources.find((s) => s.id === currentSourceId) || null;
+}
+
+/** The source text with the given character spans marked. */
+function markedText(text, spans) {
+  const frag = document.createDocumentFragment();
+  let at = 0;
+  for (const [a, b] of [...spans].sort((x, y) => x[0] - y[0])) {
+    if (a < at) continue;
+    frag.append(text.slice(at, a), el("mark", { text: text.slice(a, b) }));
+    at = b;
+  }
+  frag.append(text.slice(at));
+  return frag;
+}
+
+function renderSources(spans = []) {
+  const has = record.sources.length > 0;
+  $("source-pick").hidden = !has;
+  $("quote-section").hidden = !has;
+  $("source-form").hidden = has && !addingSource;
+  $("source-cancel").hidden = !has;
+  const select = $("source-select");
+  select.replaceChildren(...record.sources.map((s) => el("option", { value: s.id, text: s.title, selected: s.id === currentSourceId })));
+  const src = currentSource();
+  $("source-view").replaceChildren(src ? markedText(src.text, spans) : "");
+}
+
+let addingSource = false;
+
+$("source-form").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const text = $("source-text").value;
+  if (!text.trim()) return;
+  const title = $("source-title").value.trim() || `Source ${record.sources.length + 1}`;
+  const src = { id: newId("src"), title, text, saved_at: new Date().toISOString() };
+  record.sources.push(src);
+  currentSourceId = src.id;
+  addingSource = false;
+  save();
+  $("source-form").reset();
+  $("result").replaceChildren();
+  renderAll();
+  $("quote-text").focus();
+});
+
+$("source-example").addEventListener("click", () => {
+  $("source-title").value = EXAMPLE.title;
+  $("source-text").value = EXAMPLE.text;
+  pendingExampleQuote = true;
+});
+let pendingExampleQuote = false;
+
+$("source-new").addEventListener("click", () => { addingSource = true; renderSources(); $("source-title").focus(); });
+$("source-cancel").addEventListener("click", () => { addingSource = false; $("source-form").reset(); renderSources(); });
+$("source-select").addEventListener("change", (ev) => { currentSourceId = ev.target.value; $("result").replaceChildren(); renderSources(); });
+
+// ---- the quote check ----------------------------------------------------------------------------------------
+
+const VERDICTS = {
+  exact: ["good", "These are the source's exact words."],
+  normalised: ["good", "The same words. Only capitals, punctuation or vowel marks differ, and the quote is kept as the source wrote it."],
+  stitched: ["good", "These are the source's words from more than one place, so they are kept as separate quotes."],
+  near: ["warn", "Close, but this is not what the source says."],
+  not_found: ["bad", "These words are not in this source, so nothing is kept."],
+};
+
+$("quote-form").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const src = currentSource();
+  const proposed = $("quote-text").value;
+  if (!src || !proposed.trim()) return;
+  const res = checkQuote(src.text, proposed);
+  showResult(src, proposed, res);
+});
+
+function showResult(src, proposed, res) {
+  const [tone, sentence] = VERDICTS[res.outcome];
+  const box = $("result");
+  box.replaceChildren(el("div", { class: `verdict ${tone}` }, el("strong", { text: sentence })));
+  renderSources(res.quotes.map((q) => [q.start_char, q.end_char]));
+  if (res.outcome === "not_found") return;
+
+  if (res.outcome === "near") {
+    box.append(
+      el("dl", { class: "pair" },
+        el("dt", { text: "You wrote" }), el("dd", { dir: "auto", text: proposed.trim() }),
+        el("dt", { text: "The source says" }), el("dd", { dir: "auto", text: res.quotes.map((q) => q.text).join(" … ") })),
+      el("p", { class: "soft small", text: "If you keep it, the source's words are kept, never yours." }));
+  }
+
+  const input = el("input", { type: "text", id: "claim-wording", dir: "auto", maxlength: "300", placeholder: "For example: Fridays work for me" });
+  const form = el("form", {},
+    el("label", { for: "claim-wording", text: "What do you take this to mean?" }),
+    input,
+    el("p", { class: "soft small", style: "margin-top:6px", text: "This is your reading of the quote. It is kept as a guess until you say yes to it below." }),
+    el("div", { class: "row" }, el("button", { class: "main", type: "submit", text: res.outcome === "near" ? "Keep the source's words with this guess" : "Keep this quote with this guess" })));
+  form.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const wording = input.value.trim();
+    if (!wording) { input.focus(); return; }
+    const quoteIds = res.quotes.map((q) => {
+      const id = newId("q");
+      record.quotes.push({ id, source_id: src.id, start_char: q.start_char, end_char: q.end_char, text: q.text, before: q.before, after: q.after, match_kind: q.match_kind, diff: q.diff });
+      return id;
+    });
+    record.claims.push({ id: newId("claim"), quote_ids: quoteIds, wording, made_at: new Date().toISOString() });
+    save();
+    $("quote-text").value = "";
+    box.replaceChildren(el("div", { class: "verdict good" }, el("strong", { text: "Kept as a guess. It is in your record below, waiting for your yes." })));
+    renderAll();
+  });
+  box.append(form);
+}
+
+// ---- the record ---------------------------------------------------------------------------------------------
+
+const TAGS = { guess: ["guess", "A guess, not reviewed"], yes: ["yes", "You said yes"], withdrawn: ["no", "Taken back"] };
+const DECISION_WORDS = { confirmed: "Said yes", corrected: "Corrected to", withdrawn: "Took it back" };
+
+function claimCard(claim) {
+  const st = standing(claim);
+  const [tagClass, tagText] = TAGS[st.state];
+  const card = el("div", { class: "card" }, el("span", { class: `tag ${tagClass}`, text: tagText }));
+  card.append(el("div", { class: `wording${st.state === "withdrawn" ? " struck" : ""}`, dir: "auto", text: st.wording }));
+
+  for (const qid of claim.quote_ids) {
+    const q = record.quotes.find((x) => x.id === qid);
+    if (!q) continue;
+    const src = record.sources.find((s) => s.id === q.source_id);
+    const passage = el("div", { class: "passage", dir: "auto" });
+    passage.append(q.before ? "…" + q.before : "", el("mark", { text: q.text }), q.after ? q.after + "…" : "");
+    card.append(passage, el("div", { class: "soft small", text: `From: ${src ? src.title : "a source"}` }));
+  }
+
+  const reviews = record.reviews.filter((r) => r.claim_id === claim.id);
+  if (reviews.length) {
+    const list = el("ul", { class: "history soft small" });
+    for (const r of reviews) {
+      const when = new Date(r.at).toLocaleString();
+      list.append(el("li", { dir: "auto", text: r.decision === "corrected" ? `${DECISION_WORDS.corrected} "${r.corrected_value}" (${when})` : `${DECISION_WORDS[r.decision]} (${when})` }));
+    }
+    card.append(list);
+  }
+
+  const correction = el("input", { type: "text", dir: "auto", maxlength: "300", "aria-label": "Corrected wording", placeholder: "The wording you would stand behind" });
+  const correctForm = el("form", { hidden: true },
+    el("label", { text: "Corrected wording" }), correction,
+    el("div", { class: "row" }, el("button", { class: "main", type: "submit", text: "Keep the correction" })));
+  correctForm.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    if (!correction.value.trim()) { correction.focus(); return; }
+    review(claim.id, "corrected", correction.value);
+    renderRecord();
+  });
+
+  const row = el("div", { class: "row" });
+  if (st.state !== "yes") row.append(el("button", { class: "main", type: "button", text: st.state === "withdrawn" ? "Yes after all" : "Yes, that is right", onclick: () => { review(claim.id, "confirmed"); renderRecord(); } }));
+  row.append(el("button", { type: "button", text: "Correct the wording", onclick: () => { correctForm.hidden = false; correction.focus(); } }));
+  if (st.state !== "withdrawn") row.append(el("button", { type: "button", text: "Take it back", onclick: () => { review(claim.id, "withdrawn"); renderRecord(); } }));
+  card.append(row, correctForm);
+  return card;
+}
+
+function renderRecord() {
+  $("record-section").hidden = record.claims.length === 0;
+  $("record").replaceChildren(...[...record.claims].reverse().map(claimCard));
+}
+
+function renderAll() {
+  renderSources();
+  renderRecord();
+  if (pendingExampleQuote && currentSource() && currentSource().text === EXAMPLE.text) {
+    $("quote-text").value = EXAMPLE.quote;
+  }
+  pendingExampleQuote = false;
+}
+
+$("export").addEventListener("click", () => {
+  const blob = new Blob([JSON.stringify(record, null, 2)], { type: "application/json" });
+  const link = el("a", { href: URL.createObjectURL(blob), download: "sourced-playground-record.json" });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+});
+
+let clearArmed = false;
+$("clear").addEventListener("click", (ev) => {
+  if (!clearArmed) {
+    clearArmed = true;
+    ev.target.textContent = "Press again to erase every source, quote and review here";
+    setTimeout(() => { clearArmed = false; ev.target.textContent = "Clear everything in this browser"; }, 5000);
+    return;
+  }
+  clearArmed = false;
+  ev.target.textContent = "Clear everything in this browser";
+  record = emptyRecord();
+  currentSourceId = null;
+  addingSource = false;
+  try { localStorage.removeItem(KEY); } catch (err) { console.warn(err); }
+  $("result").replaceChildren();
+  renderAll();
+});
+
+renderAll();
+</script>
+</body>
+</html>
