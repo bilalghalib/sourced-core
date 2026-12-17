@@ -12,13 +12,19 @@ For cross-device/cloud sharing, OAuth capability grants, pairwise IDs, and per-r
 
 ## Install
 
-Not on PyPI yet. Install from GitHub (Python 3.10 or newer):
+Python 3.10 or newer:
+
+```bash
+python3 -m pip install sourced-core
+```
+
+If PyPI doesn't have it yet, install straight from GitHub:
 
 ```bash
 python3 -m pip install "git+https://github.com/bilalghalib/sourced-core.git"
 ```
 
-To pin a version in another repo, or to work on the library, see [INSTALL.md](INSTALL.md).
+To pin a version in another repo, or to work on the library, see [INSTALL.md](https://github.com/bilalghalib/sourced-core/blob/main/INSTALL.md).
 
 ---
 
@@ -156,7 +162,7 @@ explanation = step(frame, [], moves, person_redirect_move="answer")
 
 `allowed_redirects` holds the move names a person can choose instead of the default. An empty list permits none. With an explicit list, `step()` raises `ValueError` for a disallowed or unavailable redirect so the app can explain the options. Legacy frames that omit the field accept available moves and fall back to the saved aim or default when the host lacks the requested move.
 
-The walkthrough command and redirect enforcement require version **0.3.0** or newer. Version 0.2.0 ignores the YAML field. See [INSTALL.md](INSTALL.md) for how to install it.
+The walkthrough command and redirect enforcement require version **0.3.0** or newer. Version 0.2.0 ignores the YAML field. See [INSTALL.md](https://github.com/bilalghalib/sourced-core/blob/main/INSTALL.md) for how to install it.
 
 ## Re-importing a source
 
@@ -172,4 +178,4 @@ python3 -m pip install -e .   # other repos: see INSTALL.md
 sourced-core try --gold examples/eval_traps.jsonl --judges keyword
 ```
 
-See [BENCHMARKS.md](./BENCHMARKS.md) for measurements on real transcripts, spoken turns, and negation traps.
+See [BENCHMARKS.md](https://github.com/bilalghalib/sourced-core/blob/main/BENCHMARKS.md) for measurements on real transcripts, spoken turns, and negation traps.

@@ -1,25 +1,30 @@
 # Installing sourced-core
 
-sourced-core is not on PyPI. You install it straight from this GitHub repository, and it needs Python 3.10
-or newer and git.
+sourced-core needs Python 3.10 or newer.
 
 ## Try it
 
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
-python3 -m pip install "git+https://github.com/bilalghalib/sourced-core.git"
+python3 -m pip install sourced-core
 sourced-core --help
 ```
 
-That installs the newest version on `main`. Then paste the Friday example from the [README](README.md)
+If PyPI doesn't have it yet, or you want the newest work on `main`, install straight from GitHub (needs git):
+
+```bash
+python3 -m pip install "git+https://github.com/bilalghalib/sourced-core.git"
+```
+ Then paste the Friday example from the [README](README.md)
 into a file and run it with `python3`.
 
 ## Depend on it from another repo
 
-Pin an exact tag, so the library only changes when you move it on purpose. Put this line in the
-dependency file (`requirements.txt`, or the `dependencies` list in `pyproject.toml`):
+Pin an exact version, so the library only changes when you move it on purpose. Put one of these lines in
+the dependency file (`requirements.txt`, or the `dependencies` list in `pyproject.toml`):
 
 ```
+sourced-core==0.4.0
 sourced-core @ git+https://github.com/bilalghalib/sourced-core.git@v0.4.0
 ```
 
