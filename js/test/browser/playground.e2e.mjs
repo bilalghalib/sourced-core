@@ -196,6 +196,34 @@ assert.match(await huda.textContent("#question-text"), /week 3 lecture/, "the qu
 await huda.screenshot({ path: process.env.SHOT_DIR ? join(process.env.SHOT_DIR, "playground-question.png") : "/tmp/playground-question.png", fullPage: true });
 for (const p of [huda, idris, jana]) assert.equal(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, "no sideways scroll");
 
+// ---- the guided example: evidence, interpretation, correction, and what the correction changes ----
+const guestContext = await browser.newContext({ viewport: { width: 420, height: 900 } });
+const guest = await guestContext.newPage();
+guest.on("pageerror", (e) => problems.push(`guest: ${e}`));
+guest.on("console", (m) => { if (m.type() === "error") problems.push(`guest: ${m.text()}`); });
+await guest.goto(page_url);
+await guest.click("#guide-first");
+assert.match(await guest.textContent('#guide [data-beat="1"]'), /close, but that is not what the message says.*"I can meet Friday"/s);
+assert.equal(await guest.locator("#guide [data-beat]").count(), 1);
+await guest.click("#guide-next");
+assert.equal(await guest.textContent('#guide [data-beat="2"] .tag'), "A guess, not reviewed");
+await guest.click("#guide-next");
+assert.equal(await guest.textContent('#guide [data-beat="3"] .tag'), "You said yes");
+await guest.reload();
+assert.equal(await guest.locator("#guide [data-beat]").count(), 3, "the example picks up where it was after a reload");
+await guest.click("#guide-next");
+assert.match(await guest.textContent('#guide [data-beat="4"] .wording:not(.struck)'), /Free this Friday only/);
+assert.equal(await guest.textContent('#guide [data-beat="5"] .tag'), "Out of date: what it rests on changed");
+assert.equal(await guest.locator("#guide-next").count(), 0);
+// The same things are in the record itself, not only in the walk-through.
+assert.equal(await guest.textContent('#record [data-claim="example-plan"] .tag'), "Out of date: what it rests on changed");
+const guestRecord = await guest.evaluate(() => JSON.parse(localStorage.getItem("sourced-playground:record:Me")));
+assert.deepEqual(guestRecord.reviews.map((r) => r.decision), ["confirmed", "confirmed", "corrected"]);
+assert.equal(await guest.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, "no sideways scroll");
+await guest.screenshot({ path: process.env.SHOT_DIR ? join(process.env.SHOT_DIR, "playground-guide.png") : "/tmp/playground-guide.png", fullPage: false });
+await guest.locator("#h-guide").scrollIntoViewIfNeeded();
+await guest.locator("#guide-section").screenshot({ path: "/tmp/playground-guide-section.png" });
+
 // ---- pasted markup stays text ----
 await keepClaim(one, '<img src=x onerror="document.title=1"> <b>bold</b> words here', "words here", "<script>document.title=2<\/script>", "<i>x</i>");
 assert.equal(await one.evaluate(() => document.querySelectorAll("#app img, #app b, #app i, #app script").length), 0);

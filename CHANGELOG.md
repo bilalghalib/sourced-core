@@ -18,7 +18,8 @@ Nothing an app pinned to 0.4.0 has to change.
   none of the words, and the words travel only after the other person asks and the first says yes.
 - A question and its board (`makeQuestion`, `makeBoard`): people who answer the same question can say they are
   open to hearing from each other. The board lists names and carries none of the answers.
-- `playground/index.html`: one page to try all of it, alone or as two people, with nothing sent anywhere.
+- `playground/index.html`: one page to try all of it, alone or as two people, with nothing sent anywhere. It opens with a
+  five-step example: evidence, a reading, a yes, a correction, and what the correction puts out of date.
 - `js/dist/sourced-embed.js`: one script tag that checks the quotes on a web page against their sources.
 - `wordpress/sourced-quotes/`: a small WordPress plugin around that script.
 

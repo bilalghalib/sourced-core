@@ -68,6 +68,9 @@
   .linkbox input { flex: 1 1 auto; min-width: 0; font-size: 0.85rem; }
   .note { border-radius: 10px; padding: 10px 14px; margin-top: 12px; background: var(--warn-bg); color: var(--warn); }
   h3 { font-size: 1rem; margin: 18px 0 4px; }
+  .beat { margin-top: 14px; }
+  .beat h3 { display: flex; align-items: center; gap: 8px; }
+  .beat p { margin: 6px 0; }
   label.check { display: flex; gap: 8px; align-items: flex-start; font-weight: 400; margin-top: 10px; }
   label.check input { width: auto; margin-top: 4px; flex: none; }
 </style>
@@ -75,13 +78,14 @@
 <body>
 <main>
   <h1>Sourced playground</h1>
-  <p>Paste a text, paste a quote from it, and see whether the quote is really in the text. Say what you take it to mean, and say yes to it or correct it. Then try it with someone else: offer them one thing you know, and nothing crosses until you have both said yes.</p>
+  <p>Sourced keeps four things apart: what someone really said, what was made of it, who said yes to that, and what has to be looked at again when someone changes their mind. Watch it happen with one message, then try it with your own text, alone or with someone else.</p>
   <p class="soft small">Everything you put here stays in this browser, in its local storage. The page sends nothing anywhere and works offline once it has loaded. It runs the JavaScript version of <a href="https://github.com/bilalghalib/sourced-core">sourced-core</a>, which keeps the same rules as the Python library, and the record you download here opens there.</p>
 
   <form class="bar" id="who-start" hidden>
     <label for="who-name" style="margin:0">Your name here</label>
     <input type="text" id="who-name" maxlength="40" dir="auto" required placeholder="A first name is enough">
     <button class="main" type="submit">Start</button>
+    <button type="button" id="guide-first">Show me an example first</button>
   </form>
   <div class="bar" id="who-bar" hidden>
     <label for="who-select" style="margin:0">You are</label>
@@ -92,9 +96,15 @@
   <div id="notice" aria-live="polite"></div>
 
   <div id="app" hidden>
+  <section aria-labelledby="h-guide" id="guide-section">
+    <h2 id="h-guide">See it work with one message</h2>
+    <p class="soft small">A made-up message, five short steps. Each step really happens in your record below, with the same rules an app would use.</p>
+    <div id="guide" aria-live="polite"></div>
+  </section>
+
   <section aria-labelledby="h-question" id="question-section">
-    <h2 id="h-question">A question to start from</h2>
-    <p class="soft small">Everyone who answers the same question has something on the same topic. So the question is where people find each other, and nobody has to read anyone's answer to match them.</p>
+    <h2 id="h-question">Find your people: start from a question</h2>
+    <p class="soft small">This part is the Find Your People demonstration: people meet through what they have each written, and nobody's words are read or passed on without their yes. Everyone who answers the same question has something on the same topic. So the question is where people find each other, and nobody has to read anyone's answer to match them.</p>
     <div id="question"></div>
   </section>
 
@@ -1577,6 +1587,17 @@ $("who-start").addEventListener("submit", (ev) => {
   takePendingLink();
   renderAll();
 });
+$("guide-first").addEventListener("click", () => {
+  const name = $("who-name").value.trim() || "Me";
+  if (!people.names.includes(name)) people.names.push(name);
+  addingPerson = false;
+  $("who-name").value = "";
+  openPerson(name);
+  takeFromBoard();
+  renderAll();
+  if (guideStep() === 0) guideNext();
+  $("h-guide").scrollIntoView({ block: "start" });
+});
 $("who-add").addEventListener("click", () => { addingPerson = true; renderPeople(); $("who-name").focus(); });
 $("who-select").addEventListener("change", (ev) => { openPerson(ev.target.value); notice(""); takeFromBoard(); renderAll(); });
 
@@ -1788,6 +1809,84 @@ function renderRecord() {
   const all = record.allClaims();
   $("record-section").hidden = all.length === 0;
   $("record").replaceChildren(...all.reverse().map(claimCard));
+}
+
+// ---- the guided example ---------------------------------------------------------------------------------------
+
+const GUIDE = {
+  source: "example-message", reading: "example-reading", plan: "example-plan",
+  remembered: "I can meet on Fridays",
+  wording: "Fridays work for me",
+  planWording: "Book a meeting every Friday",
+  corrected: "Free this Friday only, then away until the end of the month",
+};
+
+/** How far the example has got, read from the record itself, so a reload or a second visit picks up where it was. */
+function guideStep() {
+  if (!record.getSource(GUIDE.source)) return 0;
+  if (!record.getClaim(GUIDE.reading)) return 1;
+  const reading = record.resolveClaim(GUIDE.reading);
+  if (!record.getClaim(GUIDE.plan)) return 2;
+  return reading.state === "corrected" ? 5 : 3;
+}
+
+function guideNext() {
+  const step = guideStep();
+  tryIt(() => {
+    if (step === 0) record.addSource({ id: GUIDE.source, text: EXAMPLE.text, origin: EXAMPLE.title });
+    else if (step === 1) {
+      const cut = record.cutQuote(GUIDE.source, EXAMPLE.quote);
+      record.addClaim({ id: GUIDE.reading, label: "availability", wording: GUIDE.wording, quotes: cut.quotes.map((q) => q.id), judge: "person" });
+    } else if (step === 2) {
+      record.review(GUIDE.reading, me, "person", "confirmed");
+      record.addClaim({ id: GUIDE.plan, label: "plan", wording: GUIDE.planWording, cites: [GUIDE.reading], judge: "person" });
+      record.review(GUIDE.plan, me, "person", "confirmed");
+    } else if (step === 3) record.review(GUIDE.reading, me, "person", "corrected", GUIDE.corrected);
+  });
+}
+
+function guideClaim(id) {
+  const sc = record.resolveClaim(id);
+  const [tagClass, tagText] = tagFor(sc);
+  return el("div", { class: "card", "data-guide-claim": id }, el("span", { class: `tag ${tagClass}`, text: tagText }),
+    el("div", { class: "wording", text: sc.standing_wording || sc.standing_label }));
+}
+
+function guideBeat(number, title, ...body) {
+  return el("div", { class: "beat", "data-beat": String(number) }, el("h3", {}, el("span", { class: "step", text: String(number) }), title), ...body);
+}
+
+function renderGuide() {
+  const box = $("guide");
+  const step = guideStep();
+  box.replaceChildren();
+  const say = (text) => el("p", { text });
+  if (step >= 1) {
+    const src = record.getSource(GUIDE.source);
+    const check = checkQuote(src.text, GUIDE.remembered);
+    box.append(guideBeat(1, "The evidence", say("A message, kept exactly as it was written. Everything after this has to point back to it."),
+      el("div", { class: "passage", text: src.text }),
+      say(`Someone remembers it as "${GUIDE.remembered}". The check says: close, but that is not what the message says. Only the message's own words can be kept as a quote: "${check.quotes.map((q) => q.text).join(" … ")}".`)));
+  }
+  if (step >= 2) {
+    box.append(guideBeat(2, "An interpretation", say("A reading of the evidence. It could be yours or an AI's. Either way it is kept as a guess, tied to the quote it came from, until a person says yes."),
+      step === 2 ? guideClaim(GUIDE.reading) : el("div", { class: "card" }, el("span", { class: "tag guess", text: "A guess, not reviewed" }), el("div", { class: "wording", text: GUIDE.wording }))));
+  }
+  if (step >= 3) {
+    box.append(guideBeat(3, "A yes, and something built on it", say("You say yes to the reading. Now a plan rests on it."),
+      step === 3 ? guideClaim(GUIDE.plan) : el("div", { class: "card" }, el("span", { class: "tag yes", text: "You said yes" }), el("div", { class: "wording", text: GUIDE.planWording }))));
+  }
+  if (step >= 5) {
+    box.append(guideBeat(4, "A correction", say("Then you read the message again. It says Friday this week, and that they are travelling after that. You correct the reading. Your first yes is not erased: the record keeps both, in order."),
+      el("div", { class: "card", "data-guide-claim": GUIDE.reading }, el("span", { class: "tag yes", text: "You corrected it" }),
+        el("div", { class: "wording struck", text: GUIDE.wording }), el("div", { class: "wording", text: record.resolveClaim(GUIDE.reading).standing_wording }))));
+    box.append(guideBeat(5, "What the correction changes", say("The plan rested on the old reading. It is now marked out of date, and an app that asks the record will be told not to use it until someone looks again. Nobody had to remember that the plan depended on the reading."),
+      guideClaim(GUIDE.plan),
+      say("That is the whole idea: the words people really said, what was made of them, who said yes, and what has to be looked at again when someone changes their mind. All five steps are in your record below, where you can keep going with your own text.")));
+    return;
+  }
+  const next = ["Start with the evidence", "Next: an interpretation", "Next: say yes, and build on it", "Next: read it again and correct it"][step];
+  box.append(el("div", { class: "row" }, el("button", { class: "main", type: "button", id: "guide-next", text: next, onclick: guideNext })));
 }
 
 // ---- the question and its board -------------------------------------------------------------------------------
@@ -2111,6 +2210,7 @@ function takePendingLink() {
 function renderAll() {
   renderPeople();
   if (!me) return;
+  renderGuide();
   renderQuestion();
   renderSources();
   renderRecord();
