@@ -34,7 +34,8 @@ jobs:
       - run: node js/build.mjs --check
 
   browser:
-    runs-on: ubuntu-latest
+    # Playwright 1.56 has no browser build for the newer ubuntu-latest image, so this job names its image.
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
