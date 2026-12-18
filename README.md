@@ -17,6 +17,24 @@ Open [playground/index.html](playground/index.html) from a local checkout and ch
 The fictional example runs offline without a model. Look for the second list that missed the correction.
 For a personal example, use made-up material. The browser profile holds the records for all its local names.
 
+## Install
+
+Python 3.10 or newer:
+
+```bash
+python3 -m pip install sourced-core
+```
+
+If PyPI doesn't have it yet, install straight from GitHub:
+
+```bash
+python3 -m pip install "git+https://github.com/bilalghalib/sourced-core.git"
+```
+
+To pin a version in another repo, or to work on the library, see [INSTALL.md](https://github.com/bilalghalib/sourced-core/blob/main/INSTALL.md).
+
+## What is in it
+
 - **Python** stores the record in one SQLite file. Tools that share that file resolve linked claims on each read.
 - **[JavaScript](js/README.md)** keeps records in memory or browser storage, imports and exports the same v1 file,
   and lets two people offer, request and share a card. An offer exposes the name and topic. Anyone with the final
@@ -52,6 +70,8 @@ with TemporaryDirectory() as tmp:
 The review history distinguishes the organiser's judgment from the mentor's reply. A local library records the
 roles supplied by the caller. Applications must authenticate people and decide who has authority for each action.
 
+Two more runnable versions, after cloning the repo: `python -m examples.friday_demo` (two tools sharing one record) and `python examples/mentor.py` (a fictional mentor who may leave Beirut: correcting one wrong reading flags the roster decision and the invitation plan built on it, leaves "Speaks Arabic" alone, and shows the one thing it can't catch, a copy saved without its link to the guess).
+
 ## Reproduce the checks
 
 From the project root with Node 22.13 or newer, run `node --test js/test/exchange.test.ts`, then
@@ -59,6 +79,7 @@ From the project root with Node 22.13 or newer, run `node --test js/test/exchang
 Releasing the earlier offer must fail. Another checks that opening a card creates an encounter and zero
 claims about the recipient. These tests establish software behavior. Learning requires a separate observation.
 See the [test instructions](js/README.md#tests) for Python, browser and WordPress checks.
+
 
 ---
 
@@ -138,7 +159,7 @@ What the server enforces:
 
 ## Try a draft system prompt
 
-With the Sourced API running locally and its model provider configured, run the same walkthrough as Studio. Each reply is generated in a fresh conversation using your draft and one sample message. Your intent enters the second pass.
+With the Sourced API (hosted Sourced's server, not part of this package) running locally and its model provider configured, run the same walkthrough as Studio. Each reply is generated in a fresh conversation using your draft and one sample message. Your intent enters the second pass.
 
 ```bash
 sourced-core check-prompt prompt.md > cold-read.json
@@ -164,7 +185,7 @@ explanation = step(frame, [], moves, person_redirect_move="answer")
 
 `allowed_redirects` holds the move names a person can choose instead of the default. An empty list permits none. With an explicit list, `step()` raises `ValueError` for a disallowed or unavailable redirect so the app can explain the options. Legacy frames that omit the field accept available moves and fall back to the saved aim or default when the host lacks the requested move.
 
-The walkthrough command and redirect enforcement require version **0.3.0**. Version 0.2.0 ignores the YAML field. See [INSTALL.md](INSTALL.md) for the one way to install it.
+The walkthrough command and redirect enforcement require version **0.3.0** or newer. Version 0.2.0 ignores the YAML field. See [INSTALL.md](https://github.com/bilalghalib/sourced-core/blob/main/INSTALL.md) for how to install it.
 
 ## Re-importing a source
 
@@ -172,9 +193,12 @@ Saving changed text under an existing source id (`add_source`, or any ingest com
 
 ## Install & Benchmark Judges (`sourced-core try`)
 
+The gold file lives in this repo, so clone it first:
+
 ```bash
-python3 -m pip install -e ~/Projects/scripts/Sourced/packages/sourced-core   # other repos: see INSTALL.md
+git clone https://github.com/bilalghalib/sourced-core.git && cd sourced-core
+python3 -m pip install -e .   # other repos: see INSTALL.md
 sourced-core try --gold examples/eval_traps.jsonl --judges keyword
 ```
 
-See [BENCHMARKS.md](./BENCHMARKS.md) for measurements on real transcripts, spoken turns, and negation traps.
+See [BENCHMARKS.md](https://github.com/bilalghalib/sourced-core/blob/main/BENCHMARKS.md) for measurements on real transcripts, spoken turns, and negation traps.

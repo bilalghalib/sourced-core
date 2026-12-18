@@ -11,6 +11,8 @@ import json
 import pathlib
 import sys
 
+import pytest
+
 from sourced_core import (
     Claim,
     Encounter,
@@ -207,7 +209,7 @@ def test_ingest_whatsapp_chat_and_cli(tmp_path: pathlib.Path) -> None:
 def test_federated_community_ai_to_sourced_candidates_bridge(tmp_path: pathlib.Path) -> None:
     cai_root = pathlib.Path("/Users/bilalghalib/Projects/scripts/federated_community_AI")
     if not cai_root.exists():
-        return
+        pytest.skip("Requires local federated_community_AI checkout; cross-app handoff was not exercised")
     if str(cai_root) not in sys.path:
         sys.path.insert(0, str(cai_root))
     from community_ai.core import approval_digest, execute
