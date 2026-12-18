@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light only">
 <title>Sourced playground</title>
 <meta name="description" content="Paste a text, paste a quote, and see whether the quote is really in the text. Review exactly what a share link will carry.">
 <style>
@@ -10,13 +11,7 @@
     --bg: #fbfaf7; --card: #ffffff; --ink: #1d1c1a; --soft: #5e5b55; --line: #dedad2;
     --accent: #1f5f5b; --accent-ink: #ffffff; --mark: #ffe9a8;
     --good: #1f6b3a; --good-bg: #e4f3e8; --warn: #8a5a00; --warn-bg: #fdf0d2; --bad: #9a2a22; --bad-bg: #fbe4e1;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #171716; --card: #20201e; --ink: #ecebe6; --soft: #a9a69e; --line: #3a3935;
-      --accent: #7fcfc8; --accent-ink: #10201f; --mark: #6b5514;
-      --good: #8fd6a6; --good-bg: #1c3324; --warn: #f0c76a; --warn-bg: #3a2f12; --bad: #f2a199; --bad-bg: #3d1e1b;
-    }
+    color-scheme: only light;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Arabic", sans-serif; }
