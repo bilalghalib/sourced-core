@@ -1,0 +1,292 @@
+{
+  "about": "Record rules that the Python library (sourced_core.Store) and the JavaScript library (js/src/sourced-record.ts) must both keep. Each case is a list of steps run in order on one fresh record. A step with \"error\": true must be refused. tests/test_record_rule_cases.py and js/test/record-rules.test.ts run this file.",
+  "cases": [
+    {
+      "name": "friday_mistake_correction_reaches_the_plan",
+      "steps": [
+        {"do": "add_source", "id": "chat-1", "kind": "chat", "text": "I can meet Friday this week."},
+        {"do": "cut_quote", "source": "chat-1", "proposed": "I can meet Friday this week.", "as": "q", "outcome": "exact", "texts": ["I can meet Friday this week."], "start_chars": [0]},
+        {"do": "add_claim", "id": "guess", "label": "availability", "quotes": ["q"], "wording": "Fridays work for me", "judge": "llm"},
+        {"do": "expect_lists", "standing": [], "pending": ["guess"], "stale": []},
+        {"do": "set_use", "claim": "guess", "scope": "public", "who": "app", "error": true},
+        {"do": "review", "claim": "guess", "decision": "confirmed"},
+        {"do": "add_claim", "id": "plan", "label": "plan.calendar", "wording": "Book Fridays", "cites": ["guess"]},
+        {"do": "review", "claim": "plan", "decision": "confirmed"},
+        {"do": "expect_lists", "standing": ["guess", "plan"], "pending": [], "stale": []},
+        {"do": "review", "claim": "guess", "decision": "corrected", "corrected_value": "This Friday only"},
+        {"do": "expect", "claim": "guess", "state": "corrected", "wording": "This Friday only", "stale": false},
+        {"do": "expect", "claim": "plan", "state": "confirmed", "wording": "Book Fridays", "stale": true},
+        {"do": "expect_lists", "standing": ["guess"], "pending": [], "stale": ["plan"]},
+        {"do": "set_use", "claim": "plan", "scope": "project", "who": "bilal", "error": true},
+        {"do": "set_use", "claim": "guess", "scope": "public", "who": "bilal"},
+        {"do": "expect", "claim": "guess", "use_scope": "public"}
+      ]
+    },
+    {
+      "name": "a_yes_carries_no_new_words_and_a_correction_needs_them",
+      "steps": [
+        {"do": "add_source", "id": "s", "text": "We agreed to ship the report on Monday."},
+        {"do": "cut_quote", "source": "s", "proposed": "ship the report on Monday", "as": "q", "outcome": "exact"},
+        {"do": "add_claim", "id": "c", "label": "deadline", "quotes": ["q"], "wording": "Report ships Monday"},
+        {"do": "review", "claim": "c", "decision": "confirmed", "corrected_value": "Report ships Tuesday", "error": true},
+        {"do": "review", "claim": "c", "decision": "corrected", "corrected_value": "   ", "error": true},
+        {"do": "review", "claim": "c", "decision": "maybe", "error": true},
+        {"do": "review", "claim": "nobody", "decision": "confirmed", "error": true},
+        {"do": "expect", "claim": "c", "state": "guessed", "wording": "Report ships Monday"},
+        {"do": "review", "claim": "c", "decision": "yes"},
+        {"do": "expect", "claim": "c", "state": "confirmed"}
+      ]
+    },
+    {
+      "name": "a_yes_after_a_correction_keeps_the_corrected_words",
+      "steps": [
+        {"do": "add_source", "id": "s", "text": "I can meet Friday this week."},
+        {"do": "cut_quote", "source": "s", "proposed": "I can meet Friday this week.", "as": "q"},
+        {"do": "add_claim", "id": "c", "label": "availability", "quotes": ["q"], "wording": "Fridays work for me"},
+        {"do": "review", "claim": "c", "decision": "corrected", "corrected_value": "This Friday only"},
+        {"do": "review", "claim": "c", "decision": "confirmed"},
+        {"do": "expect", "claim": "c", "state": "confirmed", "wording": "This Friday only"},
+        {"do": "review", "claim": "c", "decision": "corrected", "corrected_value": "This Friday, mornings"},
+        {"do": "expect", "claim": "c", "state": "corrected", "wording": "This Friday, mornings"}
+      ]
+    },
+    {
+      "name": "a_correction_of_a_claim_with_no_wording_changes_its_label",
+      "steps": [
+        {"do": "add_source", "id": "s", "text": "Honestly I was more tired than sad."},
+        {"do": "cut_quote", "source": "s", "proposed": "more tired than sad", "as": "q"},
+        {"do": "add_claim", "id": "c", "label": "emotion.sadness", "quotes": ["q"]},
+        {"do": "review", "claim": "c", "decision": "corrected", "corrected_value": "emotion.tiredness"},
+        {"do": "expect", "claim": "c", "state": "corrected", "label": "emotion.tiredness", "wording": ""}
+      ]
+    },
+    {
+      "name": "a_withdrawn_claim_stays_withdrawn_until_reviewed_again",
+      "steps": [
+        {"do": "add_source", "id": "s", "text": "You can share my address with the team."},
+        {"do": "cut_quote", "source": "s", "proposed": "share my address with the team", "as": "q"},
+        {"do": "add_claim", "id": "c", "label": "consent.address", "quotes": ["q"], "wording": "Address may go to the team"},
+        {"do": "review", "claim": "c", "decision": "confirmed"},
+        {"do": "set_use", "claim": "c", "scope": "project", "who": "bilal"},
+        {"do": "expect", "claim": "c", "use_scope": "project", "withdrawn": false},
+        {"do": "withdraw_use", "claim": "c", "who": "bilal"},
+        {"do": "expect", "claim": "c", "use_scope": "private", "withdrawn": true},
+        {"do": "expect_lists", "standing": [], "pending": [], "stale": []},
+        {"do": "set_use", "claim": "c", "scope": "project", "who": "some-app", "error": true},
+        {"do": "set_use", "claim": "c", "scope": "private", "who": "some-app", "error": true},
+        {"do": "expect", "claim": "c", "withdrawn": true},
+        {"do": "review", "claim": "c", "decision": "confirmed"},
+        {"do": "expect", "claim": "c", "withdrawn": false},
+        {"do": "expect_lists", "standing": ["c"], "pending": [], "stale": []},
+        {"do": "set_use", "claim": "c", "scope": "project", "who": "bilal"},
+        {"do": "expect", "claim": "c", "use_scope": "project"}
+      ]
+    },
+    {
+      "name": "what_rests_on_a_withdrawn_or_rejected_claim_is_stale",
+      "steps": [
+        {"do": "add_source", "id": "s", "text": "I like simple pages. I do not like long forms."},
+        {"do": "cut_quote", "source": "s", "proposed": "I like simple pages.", "as": "q1"},
+        {"do": "cut_quote", "source": "s", "proposed": "I do not like long forms.", "as": "q2"},
+        {"do": "add_claim", "id": "a", "label": "taste.simplicity", "quotes": ["q1"], "wording": "Likes simple pages"},
+        {"do": "add_claim", "id": "b", "label": "taste.forms", "polarity": "denies", "quotes": ["q2"], "wording": "Dislikes long forms"},
+        {"do": "add_claim", "id": "sum-early", "label": "summary", "wording": "Built on a guess", "cites": ["a"]},
+        {"do": "expect", "claim": "sum-early", "state": "guessed", "stale": true},
+        {"do": "review", "claim": "a", "decision": "confirmed"},
+        {"do": "review", "claim": "b", "decision": "confirmed"},
+        {"do": "expect", "claim": "sum-early", "stale": false},
+        {"do": "add_claim", "id": "sum", "label": "summary", "wording": "Keep pages simple and forms short", "cites": ["a", "b"]},
+        {"do": "add_claim", "id": "sum2", "label": "plan", "wording": "Redesign the sign-up", "cites": ["sum"]},
+        {"do": "review", "claim": "sum", "decision": "confirmed"},
+        {"do": "review", "claim": "sum2", "decision": "confirmed"},
+        {"do": "expect_lists", "standing": ["a", "b", "sum", "sum2"], "stale": []},
+        {"do": "review", "claim": "b", "decision": "not_true"},
+        {"do": "expect", "claim": "b", "state": "not_true"},
+        {"do": "expect", "claim": "sum", "stale": true},
+        {"do": "expect", "claim": "sum2", "stale": true},
+        {"do": "expect_lists", "standing": ["a"], "stale": ["sum", "sum2"]},
+        {"do": "review", "claim": "b", "decision": "confirmed"},
+        {"do": "expect_lists", "standing": ["a", "b", "sum", "sum2"], "stale": []},
+        {"do": "withdraw_use", "claim": "a", "who": "bilal"},
+        {"do": "expect_lists", "standing": ["b"], "stale": ["sum-early", "sum", "sum2"]}
+      ]
+    },
+    {
+      "name": "a_claim_cannot_cite_itself",
+      "steps": [
+        {"do": "add_claim", "id": "a", "label": "x", "wording": "a", "cites": ["a"], "error": true},
+        {"do": "add_claim", "id": "a", "label": "x", "wording": "a", "cites": ["ghost"], "error": true},
+        {"do": "add_source", "id": "s", "text": "Some words to rest on."},
+        {"do": "cut_quote", "source": "s", "proposed": "Some words", "as": "q"},
+        {"do": "add_claim", "id": "a", "label": "x", "quotes": ["q"], "wording": "a"},
+        {"do": "add_claim", "id": "b", "label": "x", "wording": "b", "cites": ["a"]},
+        {"do": "add_claim", "id": "c", "label": "x", "wording": "c", "cites": ["b"]},
+        {"do": "add_claim", "id": "a", "label": "x", "wording": "a", "cites": ["c"], "error": true},
+        {"do": "add_claim", "id": "d", "label": "x", "quotes": ["ghost-quote"], "wording": "d", "error": true},
+        {"do": "expect", "claim": "a", "state": "guessed", "stale": false}
+      ]
+    },
+    {
+      "name": "a_reviewed_claim_is_frozen",
+      "steps": [
+        {"do": "add_source", "id": "s", "text": "The budget is ten thousand dollars."},
+        {"do": "cut_quote", "source": "s", "proposed": "ten thousand dollars", "as": "q"},
+        {"do": "add_claim", "id": "c", "label": "budget", "quotes": ["q"], "wording": "Budget is 10k"},
+        {"do": "add_claim", "id": "c", "label": "budget", "quotes": ["q"], "wording": "Budget is about 10k"},
+        {"do": "expect", "claim": "c", "wording": "Budget is about 10k"},
+        {"do": "review", "claim": "c", "decision": "confirmed"},
+        {"do": "add_claim", "id": "c", "label": "budget", "quotes": ["q"], "wording": "Budget is 100k", "error": true},
+        {"do": "add_claim", "id": "c", "label": "budget", "quotes": ["q"], "wording": "Budget is about 10k"},
+        {"do": "expect", "claim": "c", "state": "confirmed", "wording": "Budget is about 10k"}
+      ]
+    },
+    {
+      "name": "a_claim_with_nothing_under_it_is_assumed",
+      "steps": [
+        {"do": "add_claim", "id": "c", "label": "likes.tea", "wording": "Likes tea"},
+        {"do": "expect", "claim": "c", "state": "assumed"},
+        {"do": "expect_lists", "standing": [], "pending": [], "stale": []},
+        {"do": "review", "claim": "c", "decision": "confirmed"},
+        {"do": "expect_lists", "standing": ["c"], "pending": [], "stale": []},
+        {"do": "set_use", "claim": "c", "scope": "public", "who": "bilal", "error": true},
+        {"do": "set_use", "claim": "c", "scope": "private", "who": "bilal"}
+      ]
+    },
+    {
+      "name": "quotes_are_cut_from_the_source_and_never_typed",
+      "steps": [
+        {"do": "add_source", "id": "s", "text": "I cannot promise anything until June. The plan is to rest, then travel."},
+        {"do": "cut_quote", "source": "s", "proposed": "I can", "as": "mid", "outcome": "near", "texts": ["I cannot"], "start_chars": [0]},
+        {"do": "cut_quote", "source": "s", "proposed": "i cannot promise ANYTHING until june", "as": "norm", "outcome": "normalised", "texts": ["I cannot promise anything until June."]},
+        {"do": "cut_quote", "source": "s", "proposed": "I cannot promise anything ... then travel", "as": "st", "outcome": "stitched", "texts": ["I cannot promise anything", "then travel"]},
+        {"do": "cut_quote", "source": "s", "proposed": "I will certainly be there in May with everyone", "as": "none", "outcome": "not_found", "texts": []},
+        {"do": "cut_quote", "source": "s", "proposed": "   ", "as": "blank", "outcome": "not_found", "texts": []},
+        {"do": "cut_quote", "source": "missing", "proposed": "anything", "error": true},
+        {"do": "add_claim", "id": "c", "label": "plan", "quotes": ["st"], "wording": "No promises, then travel"},
+        {"do": "expect", "claim": "c", "quote_texts": ["I cannot promise anything", "then travel"]},
+        {"do": "add_claim", "id": "n", "label": "plan", "quotes": ["none"], "wording": "No quote at all"},
+        {"do": "expect", "claim": "n", "state": "assumed"}
+      ]
+    },
+    {
+      "name": "arabic_with_and_without_tashkeel_is_the_same_words",
+      "steps": [
+        {"do": "add_source", "id": "s", "text": "قَالَ الْمُعَلِّمُ إِنَّ الصَّبْرَ مِفْتَاحُ الْفَرَجِ. ثم سكت."},
+        {"do": "cut_quote", "source": "s", "proposed": "قال المعلم إن الصبر مفتاح الفرج", "as": "q", "outcome": "normalised", "texts": ["قَالَ الْمُعَلِّمُ إِنَّ الصَّبْرَ مِفْتَاحُ الْفَرَجِ."], "start_chars": [0]},
+        {"do": "cut_quote", "source": "s", "proposed": "الصَّبْرَ مِفْتَاحُ", "as": "q2", "outcome": "exact", "texts": ["الصَّبْرَ مِفْتَاحُ"]}
+      ]
+    },
+    {
+      "name": "positions_count_whole_characters_not_code_units",
+      "steps": [
+        {"do": "add_source", "id": "s", "text": "Great news 😀🎉 we shipped it today. 𝒜 fine day."},
+        {"do": "cut_quote", "source": "s", "proposed": "we shipped it today", "as": "q", "outcome": "exact", "texts": ["we shipped it today"], "start_chars": [14]},
+        {"do": "expect_quote", "quote": "q", "start_char": 14, "end_char": 33, "before": "Great news 😀🎉 ", "after": ". 𝒜 fine day.", "in_source": true},
+        {"do": "cut_quote", "source": "s", "proposed": "fine day", "as": "q2", "outcome": "exact", "start_chars": [37]},
+        {"do": "export_import"},
+        {"do": "expect_quote", "quote": "q2", "start_char": 37, "end_char": 45, "in_source": true}
+      ]
+    },
+    {
+      "name": "a_changed_source_moves_its_quotes_or_makes_their_claims_stale",
+      "steps": [
+        {"do": "add_source", "id": "s", "text": "First we talk. I said no to the offer. Then we eat."},
+        {"do": "cut_quote", "source": "s", "proposed": "I said no to the offer.", "as": "q"},
+        {"do": "cut_quote", "source": "s", "proposed": "Then we eat.", "as": "q-eat"},
+        {"do": "add_claim", "id": "c", "label": "decision", "quotes": ["q"], "wording": "Declined the offer"},
+        {"do": "add_claim", "id": "e", "label": "plan", "quotes": ["q-eat"], "wording": "Dinner after"},
+        {"do": "review", "claim": "c", "decision": "confirmed"},
+        {"do": "review", "claim": "e", "decision": "confirmed"},
+        {"do": "add_source", "id": "s", "text": "A new opening line. First we talk. I said no to the offer. Then we rest."},
+        {"do": "expect_quote", "quote": "q", "start_char": 35, "in_source": true},
+        {"do": "expect", "claim": "c", "stale": false},
+        {"do": "expect_quote", "quote": "q-eat", "in_source": false},
+        {"do": "expect", "claim": "e", "state": "confirmed", "stale": true},
+        {"do": "expect_lists", "standing": ["c"], "stale": ["e"]}
+      ]
+    },
+    {
+      "name": "a_quote_does_not_survive_inside_another_word",
+      "steps": [
+        {"do": "add_source", "id": "s", "text": "They said no and left."},
+        {"do": "cut_quote", "source": "s", "proposed": "no", "as": "q", "outcome": "exact"},
+        {"do": "add_claim", "id": "c", "label": "answer", "quotes": ["q"], "wording": "The answer was no"},
+        {"do": "review", "claim": "c", "decision": "confirmed"},
+        {"do": "add_source", "id": "s", "text": "They said they know and left."},
+        {"do": "expect_quote", "quote": "q", "in_source": false},
+        {"do": "expect", "claim": "c", "stale": true}
+      ]
+    },
+    {
+      "name": "saving_the_same_words_again_keeps_what_is_known_about_them",
+      "steps": [
+        {"do": "add_source", "id": "s", "kind": "chat", "text": "Hello there. General greeting.", "origin": "whatsapp:family", "messages": [{"id": "m1", "text": "Hello there.", "who": "Amal"}, {"id": "m2", "text": "General greeting.", "who": "Karim"}]},
+        {"do": "cut_quote", "source": "s", "proposed": "General greeting.", "as": "q"},
+        {"do": "expect_quote", "quote": "q", "message_id": "m2"},
+        {"do": "add_source", "id": "s", "text": "Hello there. General greeting."},
+        {"do": "expect_source", "source": "s", "origin": "whatsapp:family", "message_ids": ["m1", "m2"]},
+        {"do": "add_source", "id": "bad", "text": ""  , "error": true}
+      ]
+    },
+    {
+      "name": "timings_give_a_quote_its_seconds",
+      "steps": [
+        {"do": "add_source", "id": "t", "kind": "transcript", "text": "We start now. Then we stop.", "timings": [
+          {"text": "We", "start_sec": 0.0, "end_sec": 0.2}, {"text": "start", "start_sec": 0.2, "end_sec": 0.6}, {"text": "now.", "start_sec": 0.6, "end_sec": 1.0},
+          {"text": "Then", "start_sec": 2.0, "end_sec": 2.3}, {"text": "we", "start_sec": 2.3, "end_sec": 2.5}, {"text": "stop.", "start_sec": 2.5, "end_sec": 3.1}]},
+        {"do": "cut_quote", "source": "t", "proposed": "Then we stop.", "as": "q", "outcome": "exact"},
+        {"do": "expect_quote", "quote": "q", "start_sec": 2.0, "end_sec": 3.1}
+      ]
+    },
+    {
+      "name": "met_is_not_known",
+      "steps": [
+        {"do": "add_encounter", "id": "e1", "who": "bilal", "app": "versed", "thing": "book:1", "thing_is": "source", "act": "read", "when": "2026-01-01T10:00:00+00:00"},
+        {"do": "add_encounter", "id": "e2", "who": "bilal", "app": "versed", "thing": "book:1", "thing_is": "representation", "act": "heard", "when": "2026-01-01T11:00:00+00:00"},
+        {"do": "add_encounter", "id": "e3", "who": "bilal", "app": "cursive", "thing": "book:1", "thing_is": "source", "act": "replayed", "when": "2026-01-03T10:00:00+00:00"},
+        {"do": "add_encounter", "id": "e4", "who": "bilal", "app": "versed", "thing": "essay:9", "thing_is": "source", "act": "opened", "when": "2026-01-02T09:00:00+00:00"},
+        {"do": "add_encounter", "id": "bad", "who": "bilal", "app": "versed", "thing": "x", "thing_is": "rumour", "act": "read", "error": true},
+        {"do": "add_encounter", "id": "bad2", "who": "bilal", "app": "versed", "thing": "x", "thing_is": "source", "act": "memorised", "error": true},
+        {"do": "expect_encounters", "now": "2026-01-10T00:00:00+00:00", "include_faded": true, "rows": [
+          {"id": "e1", "pass_number": 1, "is_first_sight": true, "gap_seconds": null, "faded": false},
+          {"id": "e2", "pass_number": 1, "is_first_sight": true, "gap_seconds": null, "faded": false},
+          {"id": "e4", "pass_number": 1, "is_first_sight": true, "gap_seconds": null, "faded": false},
+          {"id": "e3", "pass_number": 2, "is_first_sight": false, "gap_seconds": 172800, "faded": false}]},
+        {"do": "expect_encounters", "now": "2026-03-01T00:00:00+00:00", "include_faded": false, "rows": [
+          {"id": "e1", "pass_number": 1, "is_first_sight": true, "gap_seconds": null, "faded": false},
+          {"id": "e3", "pass_number": 2, "is_first_sight": false, "gap_seconds": 172800, "faded": false}]},
+        {"do": "expect_encounters", "now": "2026-01-10T00:00:00+00:00", "include_faded": true, "app": "cursive", "rows": [
+          {"id": "e3", "pass_number": 1, "is_first_sight": true, "gap_seconds": null, "faded": false}]},
+        {"do": "expect_lists", "standing": [], "pending": [], "stale": []}
+      ]
+    },
+    {
+      "name": "a_record_moves_between_files_and_keeps_its_rules",
+      "steps": [
+        {"do": "add_source", "id": "s", "text": "I can meet Friday this week. After that I am away."},
+        {"do": "cut_quote", "source": "s", "proposed": "I can meet Friday this week.", "as": "q"},
+        {"do": "add_claim", "id": "guess", "label": "availability", "quotes": ["q"], "wording": "Fridays work for me"},
+        {"do": "review", "claim": "guess", "decision": "confirmed"},
+        {"do": "add_claim", "id": "plan", "label": "plan.calendar", "wording": "Book Fridays", "cites": ["guess"]},
+        {"do": "review", "claim": "plan", "decision": "confirmed"},
+        {"do": "add_claim", "id": "other", "label": "plan.travel", "wording": "Away after Friday", "cites": ["guess"]},
+        {"do": "review", "claim": "other", "decision": "confirmed"},
+        {"do": "withdraw_use", "claim": "other", "who": "bilal"},
+        {"do": "add_encounter", "id": "e1", "who": "bilal", "app": "playground", "thing": "s", "thing_is": "source", "act": "read", "when": "2026-01-01T10:00:00+00:00"},
+        {"do": "export_import"},
+        {"do": "expect_lists", "standing": ["guess", "plan"], "pending": [], "stale": []},
+        {"do": "expect", "claim": "other", "withdrawn": true},
+        {"do": "review", "claim": "guess", "decision": "corrected", "corrected_value": "This Friday only"},
+        {"do": "expect_lists", "standing": ["guess"], "pending": [], "stale": ["plan"]},
+        {"do": "add_claim", "id": "plan", "label": "plan.calendar", "wording": "Book every day", "cites": ["guess"], "error": true},
+        {"do": "add_claim", "id": "plan2", "label": "plan.calendar", "wording": "Book this Friday", "cites": ["guess"]},
+        {"do": "review", "claim": "plan2", "decision": "confirmed"},
+        {"do": "export_import"},
+        {"do": "expect_lists", "standing": ["guess", "plan2"], "pending": [], "stale": ["plan"]},
+        {"do": "expect", "claim": "other", "withdrawn": true, "stale": true},
+        {"do": "expect_encounters", "now": "2026-01-02T00:00:00+00:00", "include_faded": true, "rows": [
+          {"id": "e1", "pass_number": 1, "is_first_sight": true, "gap_seconds": null, "faded": false}]}
+      ]
+    }
+  ]
+}

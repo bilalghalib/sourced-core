@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sourced on a web page</title>
+<style>
+  body { font: 17px/1.6 Georgia, serif; max-width: 680px; margin: 2rem auto; padding: 0 1rem; }
+  blockquote { border-inline-start: 3px solid #bbb; margin: 1.2rem 0; padding: .2rem 1rem; }
+  #interview { background: #f4f2ec; padding: 1rem; border-radius: 8px; font-size: .95rem; }
+</style>
+</head>
+<body>
+<h1>Sourced on a web page</h1>
+<p>Each quote below names its source with <code>data-sourced-source</code>. One script tag at the end of the page checks every quote against that source, in your browser, and says what it found.</p>
+
+<blockquote id="q-exact" data-sourced-source="#interview">I learned to graft from my grandfather, one cut at a time.</blockquote>
+<blockquote id="q-same" data-sourced-source="#interview">patience is the key to relief</blockquote>
+<blockquote id="q-arabic" data-sourced-source="#interview" dir="rtl" lang="ar">قال المعلم إن الصبر مفتاح الفرج</blockquote>
+<blockquote id="q-near" data-sourced-source="#interview">I can promise the trees will fruit next year. <cite>from the interview</cite></blockquote>
+<blockquote id="q-missing" data-sourced-source="#interview">Grafting is easy and anyone can do it in an afternoon.</blockquote>
+<blockquote id="q-nosource" data-sourced-source="#no-such-part">A quote whose source is not on the page.</blockquote>
+
+<h2>The source</h2>
+<div id="interview">
+  <p>I learned to graft from my grandfather, one cut at a time. He used to say: Patience is the key to relief.</p>
+  <p dir="rtl" lang="ar">قَالَ الْمُعَلِّمُ إِنَّ الصَّبْرَ مِفْتَاحُ الْفَرَجِ.</p>
+  <p>I cannot promise the trees will fruit next year. It depends on the frost.</p>
+</div>
+
+<script src="../dist/sourced-embed.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,2382 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light only">
+<title>Sourced playground</title>
+<meta name="description" content="Paste a text, paste a quote, and see whether the quote is really in the text. Review exactly what a share link will carry.">
+<style>
+  :root {
+    --bg: #fbfaf7; --card: #ffffff; --ink: #1d1c1a; --soft: #5e5b55; --line: #dedad2;
+    --accent: #1f5f5b; --accent-ink: #ffffff; --mark: #ffe9a8;
+    --good: #1f6b3a; --good-bg: #e4f3e8; --warn: #8a5a00; --warn-bg: #fdf0d2; --bad: #9a2a22; --bad-bg: #fbe4e1;
+    color-scheme: only light;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Arabic", sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 28px 18px 80px; }
+  h1 { font-size: 1.7rem; margin: 0 0 6px; }
+  h2 { font-size: 1.15rem; margin: 0 0 10px; }
+  p { margin: 0 0 12px; }
+  .soft { color: var(--soft); }
+  .small { font-size: 0.9rem; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; margin-top: 18px; }
+  .step { display: inline-block; min-width: 1.7em; height: 1.7em; line-height: 1.7em; text-align: center; border-radius: 50%; background: var(--accent); color: var(--accent-ink); font-weight: 600; margin-inline-end: 8px; font-size: 0.9rem; }
+  label { display: block; font-weight: 600; margin: 10px 0 4px; }
+  input[type=text], textarea, select { width: 100%; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; }
+  textarea { min-height: 120px; resize: vertical; }
+  textarea.short { min-height: 64px; }
+  input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  button { font: inherit; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--ink); padding: 8px 14px; cursor: pointer; min-height: 42px; }
+  button.main { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+  button.link { border: 0; background: none; color: var(--accent); padding: 4px 0; min-height: 0; text-decoration: underline; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; align-items: center; }
+  .verdict { border-radius: 10px; padding: 12px 14px; margin-top: 14px; }
+  .verdict strong { display: block; margin-bottom: 2px; }
+  .verdict.good { background: var(--good-bg); color: var(--good); }
+  .verdict.warn { background: var(--warn-bg); color: var(--warn); }
+  .verdict.bad { background: var(--bad-bg); color: var(--bad); }
+  .passage { border-inline-start: 3px solid var(--line); padding: 4px 12px; margin: 12px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  mark { background: var(--mark); color: inherit; border-radius: 3px; padding: 1px 0; }
+  .pair { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 10px 0; }
+  .pair dt { color: var(--soft); }
+  .pair dd { margin: 0; overflow-wrap: anywhere; }
+  .card { border: 1px solid var(--line); border-radius: 10px; padding: 14px; margin-top: 12px; }
+  .tag { display: inline-block; border-radius: 999px; padding: 1px 10px; font-size: 0.85rem; font-weight: 600; }
+  .tag.guess { background: var(--warn-bg); color: var(--warn); }
+  .tag.yes { background: var(--good-bg); color: var(--good); }
+  .tag.no { background: var(--bad-bg); color: var(--bad); }
+  .wording { font-size: 1.05rem; font-weight: 600; margin: 8px 0 4px; overflow-wrap: anywhere; }
+  .struck { text-decoration: line-through; color: var(--soft); font-weight: 400; }
+  ul.history { margin: 8px 0 0; padding-inline-start: 20px; }
+  [hidden] { display: none !important; }
+  footer { margin-top: 26px; }
+  a { color: var(--accent); }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; margin-top: 16px; }
+  .bar select { width: auto; min-width: 9em; }
+  .bar input[type=text] { width: auto; flex: 1 1 10em; }
+  .tag.old { background: var(--warn-bg); color: var(--warn); }
+  .topic { color: var(--soft); font-size: 0.9rem; }
+  .linkbox { display: flex; gap: 8px; margin-top: 8px; }
+  .linkbox input { flex: 1 1 auto; min-width: 0; font-size: 0.85rem; }
+  .note { border-radius: 10px; padding: 10px 14px; margin-top: 12px; background: var(--warn-bg); color: var(--warn); }
+  h3 { font-size: 1rem; margin: 18px 0 4px; }
+  .beat { margin-top: 14px; }
+  .beat h3 { display: flex; align-items: center; gap: 8px; }
+  .beat p { margin: 6px 0; }
+  label.check { display: flex; gap: 8px; align-items: flex-start; font-weight: 400; margin-top: 10px; }
+  label.check input { width: auto; margin-top: 4px; flex: none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Sourced playground</h1>
+  <p>A mentor says they may move. Someone takes them off the list. Read the message, correct the mistake and see which decisions get flagged. Then try it with your own example or with a friend.</p>
+  <p class="soft small">Your record is saved in this browser. Anyone using this browser profile can switch between names and read the records. Use made-up examples. The page works offline once loaded. It runs the JavaScript version of <a href="https://github.com/bilalghalib/sourced-core">sourced-core</a>, which keeps the same rules as the Python library, and the record you download here opens there.</p>
+
+  <form class="bar" id="who-start" hidden>
+    <label for="who-name" style="margin:0">Your name here</label>
+    <input type="text" id="who-name" maxlength="40" dir="auto" required placeholder="A first name is enough">
+    <button class="main" type="submit">Start</button>
+    <button type="button" id="guide-first">Try the mentoring example</button>
+  </form>
+  <div class="bar" id="who-bar" hidden>
+    <label for="who-select" style="margin:0">You are</label>
+    <select id="who-select" aria-describedby="who-hint"></select>
+    <button type="button" id="who-add">Add a second person</button>
+    <span class="soft small" id="who-hint">Each person has their own record. Add a second one to try both sides in this browser.</span>
+  </div>
+  <div id="notice" aria-live="polite"></div>
+
+  <div id="app" hidden>
+  <section aria-labelledby="h-guide" id="guide-section">
+    <h2 id="h-guide">Would you still invite this mentor?</h2>
+    <p class="soft small">This fictional example saves a scripted mistake and correction in this browser. No AI runs here. You can inspect every entry below.</p>
+    <div id="guide" aria-live="polite"></div>
+  </section>
+
+  <section aria-labelledby="h-question" id="question-section">
+    <h2 id="h-question">Find your people: start from a question</h2>
+    <p class="soft small">In this Find Your People demonstration, you can list your name beside a question. The board link carries the question and names of volunteers. You choose later whether to share your answer with someone who asks.</p>
+    <div id="question"></div>
+  </section>
+
+  <section aria-labelledby="h-source">
+    <h2 id="h-source"><span class="step">1</span>A source</h2>
+    <p class="soft small">Something someone actually said or wrote: a message, a paragraph, a transcript.</p>
+    <div id="source-pick" hidden>
+      <label for="source-select">Your sources</label>
+      <select id="source-select"></select>
+      <div class="passage" id="source-view" dir="auto"></div>
+      <button class="link" id="source-new" type="button">Add another source</button>
+    </div>
+    <form id="source-form">
+      <label for="source-title">Name</label>
+      <input type="text" id="source-title" dir="auto" maxlength="120" placeholder="For example: message to Sara, Tuesday">
+      <label for="source-text">Text</label>
+      <textarea id="source-text" dir="auto" required></textarea>
+      <div class="row">
+        <button class="main" type="submit">Keep this source</button>
+        <button type="button" id="source-example">Use an example</button>
+        <button type="button" id="source-cancel" hidden>Cancel</button>
+      </div>
+    </form>
+  </section>
+
+  <section aria-labelledby="h-quote" id="quote-section" hidden>
+    <h2 id="h-quote"><span class="step">2</span>A quote</h2>
+    <p class="soft small">Type or paste the words you think the source says. Try changing a word, dropping the vowel marks from Arabic, or cutting a word in half.</p>
+    <form id="quote-form">
+      <label for="quote-text">Quote</label>
+      <textarea id="quote-text" class="short" dir="auto" required></textarea>
+      <div class="row"><button class="main" type="submit">Check the quote</button></div>
+    </form>
+    <div id="result" aria-live="polite"></div>
+  </section>
+
+  <section aria-labelledby="h-record" id="record-section" hidden>
+    <h2 id="h-record"><span class="step">3</span>Your record</h2>
+    <p class="soft small">A guess stays a guess until you say yes. You can correct its wording, say it is not true, or take it back. Every review is kept in order and none is erased. Something that rests on a claim goes out of date when that claim changes.</p>
+    <div id="record"></div>
+  </section>
+
+  <section aria-labelledby="h-others">
+    <h2 id="h-others"><span class="step">4</span>With someone else</h2>
+    <p class="soft small">An offer shows your name and topic. If someone asks to see more, check the preview before you say yes. Anyone with the final link can read and forward it. Taking back a claim cannot recall links already sent.</p>
+    <div id="others"></div>
+    <form id="code-form">
+      <label for="code-text">Paste a link or code you were sent</label>
+      <div class="linkbox"><input type="text" id="code-text" autocomplete="off" spellcheck="false"><button type="submit">Open it</button></div>
+    </form>
+    <p class="soft small" style="margin-top:12px">These links are not locked: whoever holds the last one can read what it shares, and a name is whatever its sender typed. The board at the top is carried by links too: it reaches the people you send it to, and there is no shared public board yet.</p>
+  </section>
+  </div>
+
+  <footer class="soft small">
+    <div class="row">
+      <button type="button" id="export">Download my record as a file</button>
+      <button type="button" id="clear">Clear everything in this browser</button>
+    </div>
+    <p style="margin-top:14px">sourced-core is open source under the MIT licence: <a href="https://github.com/bilalghalib/sourced-core">github.com/bilalghalib/sourced-core</a>.</p>
+    <p>Built on the same library: <a href="https://bilalghalib.com/tools/sourced-playground/">Sourced, a MozFest experiment</a>, where an applicant can answer back to a reader.</p>
+  </footer>
+</main>
+
+<script type="module">
+// BEGIN sourced library (generated by js/build.mjs from ts/ and js/src/; do not edit here)
+/**
+ * TypeScript twin of `sourced_core.check` — held to the same `quote_check_cases.json` test suite.
+ *
+ * Five deterministic outcomes:
+ *   1. `exact`      — verbatim substring (or collapsed whitespace only)
+ *   2. `normalised` — 100% identical word sequence; only case, punctuation, or apostrophe style differed
+ *   3. `stitched`   — `...` or `…` joining 2+ non-adjacent passages; split into 2+ cut quotes
+ *   4. `near`       — added/dropped/substituted word (similarity >= nearFloor); cut from source with diff
+ *   5. `not_found`  — similarity < nearFloor or empty; refused
+ */
+
+const CONTEXT_CHARS = 32;
+const DEFAULT_NEAR_FLOOR = 0.75;
+const ELLIPSIS_RE = /\s*(?:\.\.\.|…)\s*/;
+// Marks that sit on a letter (Arabic harakat, accents typed separately) and invisible direction or joining
+// marks stay inside the word, so a cut never drops them and a word is never split at them.
+const IGNORABLE = "\u00ad\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff\u0640";
+const INSIDE = `[\\p{L}\\p{N}\\p{M}${IGNORABLE}]`;
+const WORD_RE = new RegExp(`[\\p{L}\\p{N}]${INSIDE}*(?:['’][\\p{L}\\p{N}]${INSIDE}*)*`, "gu");
+const IGNORABLE_RE = new RegExp(`[${IGNORABLE}]`, "gu");
+// Arabic tashkeel and Quranic reading marks: the same words with them or without. Hamza and madda marks stay.
+const TASHKEEL_RE = /[\u0610-\u061a\u064b-\u0652\u0656-\u065f\u0670\u06d6-\u06dc\u06df-\u06e4\u06e7\u06e8\u06ea-\u06ed\u08d3-\u08e1\u08e3-\u08ff]/gu;
+const NO_SPACE_SCRIPT_RE = /[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\u{20000}-\u{2fa1f}]/u;
+const MAX_OCCURRENCES = 2000;
+
+function tokenizeWithSpans(text        )              {
+  const out              = [];
+  for (const m of text.matchAll(WORD_RE)) {
+    const raw = m[0];
+    const norm = raw.replace(IGNORABLE_RE, "").replace(TASHKEEL_RE, "").toLowerCase().normalize("NFC").replace(/[^\p{L}\p{N}\p{M}]+/gu, "");
+    if (norm && m.index !== undefined) {
+      out.push({ norm, start: m.index, end: m.index + raw.length });
+    }
+  }
+  return out;
+}
+
+/** Widen a span so it never starts or stops inside a word ("I can" is not a quote from "I cannot"). */
+function wholeWordSpan(text        , start        , end        , tokens             )                   {
+  let s = start;
+  let e = end;
+  for (const t of tokens) {
+    if (t.start >= end) break;
+    if (t.start < start && start < t.end && !NO_SPACE_SCRIPT_RE.test(text.slice(start - 1, start + 2))) s = t.start;
+    if (t.start < end && end < t.end && !NO_SPACE_SCRIPT_RE.test(text.slice(end - 1, end + 2))) e = t.end;
+  }
+  return [s, e];
+}
+
+function similarity(a        , b        )         {
+  if (a === b) return 1.0;
+  if (!a.length || !b.length) return 0.0;
+  // Indel similarity: (|a| + |b| - levenshtein_indel) / (|a| + |b|), matching rapidfuzz.fuzz.ratio
+  const n = a.length;
+  const m = b.length;
+  let prev = new Uint16Array(m + 1);
+  let curr = new Uint16Array(m + 1);
+  for (let i = 1; i <= n; i++) {
+    const ca = a.charCodeAt(i - 1);
+    for (let j = 1; j <= m; j++) {
+      curr[j] = ca === b.charCodeAt(j - 1) ? prev[j - 1] + 1 : Math.max(prev[j], curr[j - 1]);
+    }
+    const tmp = prev;
+    prev = curr;
+    curr = tmp;
+    curr.fill(0);
+  }
+  const lcs = prev[m];
+  return (2 * lcs) / (n + m);
+}
+
+function hydrateWordTimings(sourceText        , words               )              {
+  if (!words || !words.length) return [];
+  const mapped              = [];
+  let cursor = 0;
+  const lowerSrc = sourceText.toLowerCase();
+  for (const w of words) {
+    let idx = sourceText.indexOf(w.text, cursor);
+    if (idx === -1) {
+      idx = lowerSrc.indexOf(w.text.trim().toLowerCase(), cursor);
+    }
+    if (idx === -1) continue;
+    const end = idx + w.text.length;
+    mapped.push({ cStart: idx, cEnd: end, tStartSec: w.start / 1000, tEndSec: w.end / 1000 });
+    cursor = end;
+  }
+  return mapped;
+}
+
+function buildCutQuote(
+  sourceText        ,
+  startChar        ,
+  endChar        ,
+  matchKind           ,
+  diff        ,
+  timedSpans
+)           {
+  let startSec                = null;
+  let endSec                = null;
+  if (timedSpans.length) {
+    const ov = timedSpans.filter((t) => t.cEnd > startChar && t.cStart < endChar);
+    if (ov.length) {
+      startSec = Math.round(ov[0].tStartSec * 1000) / 1000;
+      endSec = Math.round(ov[ov.length - 1].tEndSec * 1000) / 1000;
+    }
+  }
+  return {
+    start_char: startChar,
+    end_char: endChar,
+    text: sourceText.slice(startChar, endChar),
+    before: sourceText.slice(Math.max(0, startChar - CONTEXT_CHARS), startChar),
+    after: sourceText.slice(endChar, endChar + CONTEXT_CHARS),
+    start_sec: startSec,
+    end_sec: endSec,
+    match_kind: matchKind,
+    diff,
+  };
+}
+
+function checkSingleSpan(
+  sourceText        ,
+  proposed        ,
+  srcTokens             ,
+  timedSpans             ,
+  nearFloor
+)                   {
+  const clean = proposed.trim();
+  if (!clean) return { outcome: "not_found", quotes: [], similarity: 0, diff: "", proposed };
+
+  const hits           = [];
+  for (let idx = sourceText.indexOf(clean); idx !== -1 && hits.length < MAX_OCCURRENCES; idx = sourceText.indexOf(clean, idx + 1)) {
+    hits.push(idx);
+  }
+  for (const idx of hits) {
+    const [w0, w1] = wholeWordSpan(sourceText, idx, idx + clean.length, srcTokens);
+    if (w0 === idx && w1 === idx + clean.length) {
+      return {
+        outcome: "exact",
+        quotes: [buildCutQuote(sourceText, idx, idx + clean.length, "exact", "", timedSpans)],
+        similarity: 1.0,
+        diff: "",
+        proposed,
+      };
+    }
+  }
+  if (hits.length) {
+    const [w0, w1] = wholeWordSpan(sourceText, hits[0], hits[0] + clean.length, srcTokens);
+    const actual = sourceText.slice(w0, w1);
+    const diffStr = `proposed="${clean}" | source="${actual}"`;
+    return {
+      outcome: "near",
+      quotes: [buildCutQuote(sourceText, w0, w1, "near", diffStr, timedSpans)],
+      similarity: Math.round(similarity(clean, actual) * 10000) / 10000,
+      diff: diffStr,
+      proposed,
+    };
+  }
+
+  const pToks = tokenizeWithSpans(clean).map((t) => t.norm);
+  if (!pToks.length || !srcTokens.length) {
+    return { outcome: "not_found", quotes: [], similarity: 0, diff: "", proposed };
+  }
+  const sWords = srcTokens.map((t) => t.norm);
+  const plen = pToks.length;
+
+  for (let i = 0; i <= sWords.length - plen; i++) {
+    if (sWords[i] === pToks[0]) {
+      let allMatch = true;
+      for (let k = 1; k < plen; k++) {
+        if (sWords[i + k] !== pToks[k]) {
+          allMatch = false;
+          break;
+        }
+      }
+      if (allMatch) {
+        const cStart = srcTokens[i].start;
+        let cEnd = srcTokens[i + plen - 1].end;
+        if (cEnd < sourceText.length && ".?!\"'".includes(sourceText[cEnd])) cEnd += 1;
+        return {
+          outcome: "normalised",
+          quotes: [buildCutQuote(sourceText, cStart, cEnd, "normalised", "", timedSpans)],
+          similarity: 1.0,
+          diff: "",
+          proposed,
+        };
+      }
+    }
+  }
+
+  // Near match via bigram candidates + sliding window
+  const candidates = new Set        ();
+  if (plen >= 2) {
+    const bigrams = new Set        ();
+    for (let j = 0; j < plen - 1; j++) bigrams.add(`${pToks[j]}\u0000${pToks[j + 1]}`);
+    for (let i = 0; i < sWords.length - 1; i++) {
+      if (bigrams.has(`${sWords[i]}\u0000${sWords[i + 1]}`)) candidates.add(Math.max(0, i - 3));
+    }
+  }
+  if (!candidates.size) {
+    const pSet = new Set(pToks);
+    for (let i = 0; i < sWords.length; i++) {
+      if (pSet.has(sWords[i])) candidates.add(Math.max(0, i - 2));
+    }
+  }
+
+  const pJoined = pToks.join(" ");
+  let bestScore = 0;
+  let bestSpan                          = null;
+
+  for (const startI of Array.from(candidates).sort((a, b) => a - b)) {
+    const maxEnd = Math.min(sWords.length, startI + Math.ceil(plen * 1.3) + 5);
+    const minLen = Math.max(1, plen - 2);
+    for (let sIdx = startI; sIdx < Math.min(maxEnd, startI + 5); sIdx++) {
+      for (let len = minLen; len <= plen + 3 && sIdx + len <= maxEnd; len++) {
+        const candStr = sWords.slice(sIdx, sIdx + len).join(" ");
+        const sc = similarity(pJoined, candStr);
+        if (sc > bestScore) {
+          bestScore = sc;
+          const cStart = srcTokens[sIdx].start;
+          let cEnd = srcTokens[sIdx + len - 1].end;
+          if (cEnd < sourceText.length && ".?!".includes(sourceText[cEnd])) cEnd += 1;
+          bestSpan = [cStart, cEnd];
+        }
+      }
+    }
+  }
+
+  if (bestSpan && bestScore >= nearFloor) {
+    const actual = sourceText.slice(bestSpan[0], bestSpan[1]);
+    const diffStr = `proposed="${clean}" | source="${actual}"`;
+    return {
+      outcome: "near",
+      quotes: [buildCutQuote(sourceText, bestSpan[0], bestSpan[1], "near", diffStr, timedSpans)],
+      similarity: Math.round(bestScore * 10000) / 10000,
+      diff: diffStr,
+      proposed,
+    };
+  }
+  return { outcome: "not_found", quotes: [], similarity: Math.round(bestScore * 10000) / 10000, diff: "", proposed };
+}
+
+function checkQuote(
+  sourceText        ,
+  proposed        ,
+  words               ,
+  nearFloor         = DEFAULT_NEAR_FLOOR
+)                   {
+  const clean = proposed.trim();
+  if (!clean) return { outcome: "not_found", quotes: [], similarity: 0, diff: "", proposed };
+
+  const srcTokens = tokenizeWithSpans(sourceText);
+  const timedSpans = hydrateWordTimings(sourceText, words);
+
+  if ((clean.includes("...") || clean.includes("…")) && !sourceText.includes(clean)) {
+    const parts = clean.split(ELLIPSIS_RE).map((p) => p.trim()).filter(Boolean);
+    if (parts.length >= 2) {
+      const subs = parts.map((part) => checkSingleSpan(sourceText, part, srcTokens, timedSpans, nearFloor));
+      if (subs.some((r) => r.outcome === "not_found")) {
+        return { outcome: "not_found", quotes: [], similarity: 0, diff: "", proposed };
+      }
+      const allQuotes = subs.flatMap((r) => r.quotes);
+      if (subs.some((r) => r.outcome === "near")) {
+        return {
+          outcome: "near",
+          quotes: allQuotes,
+          similarity: Math.min(...subs.map((r) => r.similarity)),
+          diff: `[stitched+near] ${subs.map((r) => r.diff || r.quotes[0]?.text || "").join(" | ")}`,
+          proposed,
+        };
+      }
+      return {
+        outcome: "stitched",
+        quotes: allQuotes,
+        similarity: 1.0,
+        diff: `Split stitched quote into ${allQuotes.length} separate quotes.`,
+        proposed,
+      };
+    }
+  }
+
+  return checkSingleSpan(sourceText, clean, srcTokens, timedSpans, nearFloor);
+}
+
+/**
+ * The Sourced record in JavaScript: the same rules as `sourced_core.Store` in Python, kept in memory and
+ * saved through a small storage adapter (the browser's localStorage, or anything with load and save).
+ *
+ *   1. A quote is cut from its source, never typed.
+ *   2. A claim is a guess until a person reviews it.
+ *   3. Reviews are only ever added. A reviewed claim cannot be rewritten.
+ *   4. A yes after a correction keeps the corrected words.
+ *   5. What rests on a claim that was corrected, rejected or withdrawn reads as stale.
+ *   6. A withdrawn claim stays withdrawn until the person reviews it again.
+ *   7. Meeting something is not knowing it: an encounter never becomes a claim.
+ *
+ * `exportRecord()` gives the `sourced-record` version 1 shape that Python's `Store.export_record()` gives,
+ * so a record moves between a browser and a SQLite file. Positions in that shape count whole characters
+ * (code points), as Python does. Both libraries are held to `tests/record_rule_cases.json`.
+ *
+ * Not here (Python only): judges, ingest, review sheets, the HTTP server and the say-aloud mirror.
+ */
+
+const RECORD_FORMAT = "sourced-record";
+const RECORD_VERSION = 1;
+
+const SOURCE_KINDS = ["text", "transcript", "chat"];
+const POLARITIES = ["affirms", "denies"];
+const USE_SCOPES = ["private", "project", "public"];
+const MATCH_KINDS = ["exact", "normalised", "near"];
+const ENCOUNTER_THING_KINDS = ["source", "representation"];
+const ENCOUNTER_ACTS = ["opened", "heard", "read", "replayed", "slowed", "skipped", "stopped", "asked", "answered_check", "restated", "kept"];
+const QUOTE_CONTEXT_CHARS = 32;
+
+/** Where a record is kept between visits. `load` returns the saved text or null; `save` replaces it. */
+
+/** A refusal: the record's rules do not allow what was asked. */
+class SourcedError extends Error {
+  constructor(message        ) {
+    super(message);
+    this.name = "SourcedError";
+  }
+}
+
+/** Keeps the record only for as long as the page (or process) lives. */
+function memoryStorage(initial                = null)                {
+  let text = initial;
+  return { load: () => text, save: (next) => { text = next; } };
+}
+
+/** Keeps the record in the browser's localStorage under `key`. Nothing leaves the browser. */
+function browserStorage(key         = "sourced-record")                {
+  const store = (globalThis       ).localStorage;
+  if (!store) throw new SourcedError("This environment has no localStorage. Pass another storage.");
+  return { load: () => store.getItem(key), save: (text) => store.setItem(key, text) };
+}
+
+// ---- small tools ------------------------------------------------------------------------------------------
+
+const K = new Uint32Array([
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be,
+  0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa,
+  0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85,
+  0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3,
+  0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f,
+  0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+]);
+
+/** SHA-256 of a string's UTF-8 bytes, as hex. Done here and not with crypto.subtle so that it needs no await. */
+function sha256Hex(text        )         {
+  const bytes = new TextEncoder().encode(text);
+  const bitLen = bytes.length * 8;
+  const padded = new Uint8Array((((bytes.length + 9 + 63) >> 6) << 6));
+  padded.set(bytes);
+  padded[bytes.length] = 0x80;
+  const view = new DataView(padded.buffer);
+  view.setUint32(padded.length - 8, Math.floor(bitLen / 0x100000000));
+  view.setUint32(padded.length - 4, bitLen >>> 0);
+  const h = new Uint32Array([0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]);
+  const w = new Uint32Array(64);
+  const rotr = (x        , n        ) => (x >>> n) | (x << (32 - n));
+  for (let off = 0; off < padded.length; off += 64) {
+    for (let i = 0; i < 16; i++) w[i] = view.getUint32(off + i * 4);
+    for (let i = 16; i < 64; i++) {
+      const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3);
+      const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+    }
+    let [a, b, c, d, e, f, g, hh] = h;
+    for (let i = 0; i < 64; i++) {
+      const s1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+      const t1 = (hh + s1 + ((e & f) ^ (~e & g)) + K[i] + w[i]) >>> 0;
+      const s0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+      const t2 = (s0 + ((a & b) ^ (a & c) ^ (b & c))) >>> 0;
+      hh = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+    }
+    h[0] += a; h[1] += b; h[2] += c; h[3] += d; h[4] += e; h[5] += f; h[6] += g; h[7] += hh;
+  }
+  return Array.from(h, (x) => x.toString(16).padStart(8, "0")).join("");
+}
+
+const SURROGATE_RE = /[\ud800-\udfff]/;
+
+/**
+ * JavaScript counts a string in 16-bit units, so an emoji is two; Python counts it as one character.
+ * The record keeps Python's count. These two turn one count into the other for a given text.
+ */
+function unitsToChars(text        , units        )         {
+  if (!SURROGATE_RE.test(text)) return units;
+  let chars = 0;
+  for (let i = 0; i < units && i < text.length; chars++) i += text.codePointAt(i)  > 0xffff ? 2 : 1;
+  return chars;
+}
+
+function charsToUnits(text        , chars        )         {
+  if (!SURROGATE_RE.test(text)) return Math.min(chars, text.length);
+  let i = 0;
+  for (let n = 0; n < chars && i < text.length; n++) i += text.codePointAt(i)  > 0xffff ? 2 : 1;
+  return i;
+}
+
+function sliceChars(text        , start        , end        )         {
+  return text.slice(charsToUnits(text, start), charsToUnits(text, end));
+}
+
+/** The last `count` whole characters before a position given in 16-bit units, and the first `count` after one. */
+function charsBefore(text        , units        , count        )         {
+  let i = units;
+  for (let n = 0; n < count && i > 0; n++) {
+    i -= 1;
+    if (i > 0 && text.charCodeAt(i) >= 0xdc00 && text.charCodeAt(i) <= 0xdfff && text.charCodeAt(i - 1) >= 0xd800 && text.charCodeAt(i - 1) <= 0xdbff) i -= 1;
+  }
+  return text.slice(i, units);
+}
+
+function charsAfter(text        , units        , count        )         {
+  let i = units;
+  for (let n = 0; n < count && i < text.length; n++) i += text.codePointAt(i)  > 0xffff ? 2 : 1;
+  return text.slice(units, i);
+}
+
+function randomHex(length        )         {
+  const bytes = new Uint8Array(Math.ceil(length / 2));
+  globalThis.crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("").slice(0, length);
+}
+
+function parseTime(stamp                           )                {
+  if (!stamp) return null;
+  // A time with no zone is read as UTC, as the Python library reads it.
+  const zoned = /(?:[zZ]|[+-]\d\d:?\d\d)$/.test(stamp) ? stamp : stamp + "Z";
+  const ms = Date.parse(zoned);
+  return Number.isNaN(ms) ? null : ms;
+}
+
+function round3(x        )         {
+  return Math.round(x * 1000) / 1000;
+}
+
+function normalizeDecision(raw        )           {
+  const cleaned = String(raw).trim().toLowerCase().replace(/-/g, "_").replace(/ /g, "_");
+  if (["not_true", "false", "reject", "rejected"].includes(cleaned)) return "not_true";
+  if (["confirm", "confirmed", "yes", "keep"].includes(cleaned)) return "confirmed";
+  if (["correct", "corrected", "edit"].includes(cleaned)) return "corrected";
+  if (["wrong_goal", "redirect", "contest", "contested"].includes(cleaned)) return "wrong_goal";
+  throw new SourcedError(`Unknown review decision: "${raw}". Expected confirmed, corrected, not_true, or wrong_goal.`);
+}
+
+function checkReviewWords(norm          , words               )       {
+  if (words != null && typeof words !== "string") throw new SourcedError("A review correction must be text.");
+  if (norm === "corrected" && !words?.trim()) throw new SourcedError("A 'corrected' review requires a non-empty corrected value.");
+  if (norm === "confirmed" && words?.trim()) {
+    // Saving both would keep the guess standing and quietly drop the person's own words.
+    throw new SourcedError("A 'confirmed' review cannot carry a corrected value. Send 'corrected' to put those words in place of the guess.");
+  }
+}
+
+function need(value         , what        )         {
+  if (typeof value !== "string" || !value) throw new SourcedError(`${what} must not be empty.`);
+  return value;
+}
+
+function oneOf                  (value         , allowed          , what        )    {
+  if (typeof value !== "string" || !allowed.includes(value)) throw new SourcedError(`${what} must be one of ${allowed.join(", ")}; got "${value}".`);
+  return value     ;
+}
+
+function sameList(a          , b          )          {
+  return a.length === b.length && a.every((x, i) => x === b[i]);
+}
+
+function copy   (value   )    {
+  return value === null || value === undefined ? value : JSON.parse(JSON.stringify(value));
+}
+
+/** Where each timed word sits in the text, in 16-bit units. Follows `_hydrate_char_timings` in Python. */
+function timedSpans(source        )              {
+  const out              = [];
+  let cursor = 0;
+  const src = source.text;
+  for (const w of source.timings) {
+    const seg = w.text.trim().includes(" ");
+    if (w.char_start != null && w.char_end != null) {
+      const c0 = charsToUnits(src, w.char_start);
+      const c1 = charsToUnits(src, w.char_end);
+      out.push({ c0, c1, t0: w.start_sec, t1: w.end_sec, seg });
+      cursor = Math.max(cursor, c1);
+      continue;
+    }
+    let idx = src.indexOf(w.text, cursor);
+    if (idx === -1) idx = src.toLowerCase().indexOf(w.text.trim().toLowerCase(), cursor);
+    if (idx === -1) continue;
+    const end = idx + w.text.length;
+    out.push({ c0: idx, c1: end, t0: w.start_sec, t1: w.end_sec, seg });
+    cursor = end;
+  }
+  return out;
+}
+
+function messageSpans(source        )                {
+  const out                = [];
+  let cursor = 0;
+  for (const m of source.messages) {
+    if (m.char_start != null && m.char_end != null) {
+      const c1 = charsToUnits(source.text, m.char_end);
+      out.push({ c0: charsToUnits(source.text, m.char_start), c1, id: m.id });
+      cursor = Math.max(cursor, c1);
+      continue;
+    }
+    const idx = source.text.indexOf(m.text, cursor);
+    if (idx !== -1) {
+      out.push({ c0: idx, c1: idx + m.text.length, id: m.id });
+      cursor = idx + m.text.length;
+    }
+  }
+  return out;
+}
+
+/** Build a quote from a span of the source given in 16-bit units. The words come from the source text only. */
+function buildQuote(source        , start        , end        , kind           , diff        , timed             , msgs               )        {
+  let startSec                = null;
+  let endSec                = null;
+  const over = timed.filter((t) => t.c1 > start && t.c0 < end);
+  if (over.length) {
+    const f = over[0];
+    const l = over[over.length - 1];
+    const s = f.seg ? f.t0 + (f.t1 - f.t0) * Math.max(0, (start - f.c0) / Math.max(1, f.c1 - f.c0)) : f.t0;
+    const e = l.seg ? l.t0 + (l.t1 - l.t0) * Math.min(1, (end - l.c0) / Math.max(1, l.c1 - l.c0)) : l.t1;
+    startSec = round3(s);
+    endSec = round3(Math.max(s, e));
+  }
+  const msg = msgs.find((m) => m.c1 > start && m.c0 < end);
+  const text = source.text.slice(start, end);
+  const startChar = unitsToChars(source.text, start);
+  const endChar = unitsToChars(source.text, end);
+  return {
+    id: "q_" + sha256Hex(`${source.id}:${startChar}:${endChar}:${text}:${kind}:${diff}`).slice(0, 16),
+    source: source.id,
+    start_char: startChar,
+    end_char: endChar,
+    text,
+    before: charsBefore(source.text, start, QUOTE_CONTEXT_CHARS),
+    after: charsAfter(source.text, end, QUOTE_CONTEXT_CHARS),
+    start_sec: startSec,
+    end_sec: endSec,
+    message_id: msg ? msg.id : null,
+    match_kind: kind,
+    diff,
+  };
+}
+
+// ---- the record -------------------------------------------------------------------------------------------
+
+class SourcedRecord {
+  #sources = new Map                ();
+  #quotes = new Map               ();
+  #claims = new Map               ();
+  #reviews           = [];
+  #uses        = [];
+  #encounters              = [];
+  #storage                      ;
+  #now            ;
+  device        ;
+
+  constructor(options                = {}) {
+    this.#storage = options.storage ?? null;
+    this.#now = options.now ?? (() => new Date());
+    this.device = options.device ?? "";
+    const saved = this.#storage ? this.#storage.load() : null;
+    if (saved) {
+      let data         ;
+      try {
+        data = JSON.parse(saved);
+      } catch {
+        throw new SourcedError("The saved record is not readable JSON. It was left as it is.");
+      }
+      this.#load(data);
+    }
+  }
+
+  /** A record holding what an exported file holds. */
+  static fromRecord(data         , options                = {})                {
+    const record = new SourcedRecord({ ...options, storage: undefined });
+    record.#load(data);
+    record.#storage = options.storage ?? null;
+    record.#persist();
+    return record;
+  }
+
+  #stamp()         {
+    return this.#now().toISOString().slice(0, 19) + "+00:00";
+  }
+
+  #persist()       {
+    if (this.#storage) this.#storage.save(JSON.stringify(this.exportRecord()));
+  }
+
+  #lastReviewSeq()         {
+    return this.#reviews.length ? this.#reviews[this.#reviews.length - 1].seq : 0;
+  }
+
+  // -- sources and quotes --
+
+  /**
+   * Save a source. Saving changed text under an existing id is a new revision of that source: quotes whose
+   * exact words are still there as whole words move with them, and a quote whose words are gone keeps its
+   * record of what was said while every claim resting on it reads as stale.
+   */
+  addSource(input                                                                                                                    , options                       = {})         {
+    need(input.id, "source.id");
+    if (typeof input.text !== "string" || !input.text) throw new SourcedError("source.text must not be empty.");
+    const source         = {
+      id: input.id,
+      sha256: sha256Hex(input.text),
+      kind: oneOf            (input.kind ?? "text", SOURCE_KINDS, "source.kind"),
+      text: input.text,
+      origin: input.origin ?? "",
+      timings: copy(input.timings ?? []),
+      messages: copy(input.messages ?? []),
+      saved_by: options.savedBy ?? "",
+    };
+    const old = this.#sources.get(source.id);
+    const moved          = [];
+    if (old) {
+      source.saved_by = old.saved_by;
+      if (old.sha256 === source.sha256) {
+        // The same words saved again: keep what is already known about them unless this save brings its own.
+        if (!source.timings.length) source.timings = old.timings;
+        if (!source.messages.length) source.messages = old.messages;
+        if (!source.origin) source.origin = old.origin;
+      } else {
+        const tokens = tokenizeWithSpans(source.text);
+        const timed = timedSpans(source);
+        const msgs = messageSpans(source);
+        for (const q of this.#quotes.values()) {
+          if (q.source !== source.id) continue;
+          const at = this.#reanchor(q, source, tokens);
+          if (at !== null) moved.push({ ...buildQuote(source, at, at + q.text.length, q.match_kind, q.diff, timed, msgs), id: q.id });
+        }
+      }
+    }
+    this.#sources.set(source.id, source);
+    for (const q of moved) this.#quotes.set(q.id, q);
+    this.#persist();
+    return copy(source);
+  }
+
+  /** Where a quote's exact words now sit in a changed source, as whole words, or null. Best match by context. */
+  #reanchor(quote       , source        , tokens             )                {
+    const txt = source.text;
+    let best                = null;
+    let bestScore = -1;
+    for (let pos = txt.indexOf(quote.text); pos !== -1; pos = txt.indexOf(quote.text, pos + 1)) {
+      const end = pos + quote.text.length;
+      const [w0, w1] = wholeWordSpan(txt, pos, end, tokens);
+      if (w0 !== pos || w1 !== end) continue; // "no" has not survived in a source that now says "know"
+      const b = quote.before ? similarity(quote.before, charsBefore(txt, pos, QUOTE_CONTEXT_CHARS)) : 1;
+      const a = quote.after ? similarity(quote.after, charsAfter(txt, end, QUOTE_CONTEXT_CHARS)) : 1;
+      const score = 0.5 * (b + a);
+      if (score > bestScore) {
+        bestScore = score;
+        best = pos;
+      }
+    }
+    return best;
+  }
+
+  getSource(sourceId        )                {
+    return copy(this.#sources.get(sourceId) ?? null);
+  }
+
+  listSources()           {
+    return copy([...this.#sources.values()]);
+  }
+
+  /** Check proposed words against a source and keep the quotes that were cut. Nothing is kept for `not_found`. */
+  cutQuote(sourceId        , proposed        , options                         = {})            {
+    const src = this.#sources.get(sourceId);
+    if (!src) throw new SourcedError(`Unknown source: "${sourceId}"`);
+    const res = checkQuote(src.text, proposed, undefined, options.nearFloor ?? 0.75);
+    const timed = timedSpans(src);
+    const msgs = messageSpans(src);
+    const quotes = res.quotes.map((q) => buildQuote(src, q.start_char, q.end_char, q.match_kind, q.diff, timed, msgs));
+    for (const q of quotes) this.#quotes.set(q.id, q);
+    if (quotes.length) this.#persist();
+    return { outcome: res.outcome, quotes: copy(quotes), similarity: res.similarity, diff: res.diff, proposed };
+  }
+
+  getQuote(quoteId        )               {
+    return copy(this.#quotes.get(quoteId) ?? null);
+  }
+
+  /** Rule 1 at read time: the quote's words still sit at its place in the stored source. */
+  quoteInSource(quote                                                                        )          {
+    const src = this.#sources.get(quote.source);
+    return !!src && sliceChars(src.text, quote.start_char, quote.end_char) === quote.text;
+  }
+
+  // -- claims --
+
+  #restsOn(startIds          , target        )          {
+    const seen = new Set        ();
+    const todo = [...startIds];
+    while (todo.length) {
+      const id = todo.pop() ;
+      if (id === target) return true;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const claim = this.#claims.get(id);
+      if (claim) todo.push(...claim.cites);
+    }
+    return false;
+  }
+
+  addClaim(input                                    )        {
+    need(input.label, "claim.label");
+    const confidence = input.confidence ?? 0;
+    if (typeof confidence !== "number" || !(confidence >= 0 && confidence <= 1)) throw new SourcedError("claim.confidence must be between 0 and 1.");
+    const claim        = {
+      id: input.id || "c_" + randomHex(12),
+      label: input.label,
+      polarity: oneOf          (input.polarity ?? "affirms", POLARITIES, "claim.polarity"),
+      quotes: [...(input.quotes ?? [])],
+      wording: input.wording ?? "",
+      cites: [...(input.cites ?? [])],
+      unanticipated: !!input.unanticipated,
+      confidence,
+      reason: input.reason ?? "",
+      judge: input.judge ?? "",
+      made_at: input.made_at || this.#stamp(),
+      after_review_seq: this.#lastReviewSeq(),
+    };
+    for (const qid of claim.quotes) if (!this.#quotes.has(qid)) throw new SourcedError(`Claim references unknown quote "${qid}"`);
+    for (const cid of claim.cites) if (!this.#claims.has(cid)) throw new SourcedError(`Summary claim cites unknown claim "${cid}"`);
+    if (this.#restsOn(claim.cites, claim.id)) throw new SourcedError(`Claim "${claim.id}" cannot cite itself, directly or through the claims it cites.`);
+    const existing = this.#claims.get(claim.id);
+    if (existing && this.#reviews.some((r) => r.claim === claim.id)) {
+      // A reviewed claim is frozen: the person's answer was about these exact words.
+      const same = existing.label === claim.label && existing.polarity === claim.polarity && sameList(existing.quotes, claim.quotes) &&
+        existing.wording === claim.wording && sameList(existing.cites, claim.cites) && existing.unanticipated === claim.unanticipated &&
+        existing.confidence === claim.confidence && existing.reason === claim.reason && existing.judge === claim.judge;
+      if (same) return copy(existing);
+      throw new SourcedError(`Claim "${claim.id}" has been reviewed and cannot be rewritten. Record a correction, or add a new claim under a new id.`);
+    }
+    this.#claims.set(claim.id, claim); // a Map keeps a re-saved claim at its first place, as the SQLite row does
+    this.#persist();
+    return copy(claim);
+  }
+
+  getClaim(claimId        )               {
+    return copy(this.#claims.get(claimId) ?? null);
+  }
+
+  // -- reviews and uses --
+
+  /** Add a person's decision on a claim. Reviews are only ever added. */
+  review(claimId        , who        , role        , decision        , correctedValue                = null)         {
+    if (!this.#claims.has(claimId)) throw new SourcedError(`Unknown claim: "${claimId}"`);
+    need(who, "review.who");
+    need(role, "review.role");
+    const norm = normalizeDecision(decision);
+    const words = correctedValue && correctedValue.trim() ? correctedValue.trim() : null;
+    checkReviewWords(norm, words);
+    const rev         = {
+      seq: this.#lastReviewSeq() + 1, id: "r_" + randomHex(12), claim: claimId, who, role, decision: norm,
+      corrected_value: words, when: this.#stamp(), device: this.device,
+    };
+    this.#reviews.push(rev);
+    this.#persist();
+    return copy(rev);
+  }
+
+  listReviews(claimId        )           {
+    return copy(this.#reviews.filter((r) => r.claim === claimId));
+  }
+
+  /** Say where a claim may go. Only a reviewed claim that still stands may leave private scope. */
+  setUse(claimId        , scope          , who        )      {
+    oneOf          (scope, USE_SCOPES, "use.scope");
+    need(who, "use.who");
+    const resolved = this.resolveClaim(claimId);
+    if (resolved.withdrawn) throw new SourcedError(`Claim "${claimId}" was withdrawn. It stays withdrawn until the person reviews it again.`);
+    if (scope !== "private") {
+      if (resolved.state !== "confirmed" && resolved.state !== "corrected") {
+        throw new SourcedError(`Cannot set scope "${scope}" on claim "${claimId}" in state "${resolved.state}": only confirmed or corrected claims may leave private scope.`);
+      }
+      if (resolved.stale) throw new SourcedError(`Cannot set scope "${scope}" on stale claim "${claimId}": review it again after the change upstream.`);
+      if (!resolved.claim.quotes.length && !resolved.claim.cites.length) {
+        throw new SourcedError(`Cannot set scope "${scope}" on claim "${claimId}": it has no quote and cites nothing.`);
+      }
+    }
+    const use      = { seq: this.#uses.length + 1, id: "u_" + randomHex(12), claim: claimId, scope, who, when: this.#stamp(), withdrawn_when: null, after_review_seq: null };
+    this.#uses.push(use);
+    this.#persist();
+    return copy(use);
+  }
+
+  /** Take a claim back. It holds until the person confirms or corrects the claim again. */
+  withdrawUse(claimId        , who        )      {
+    if (!this.#claims.has(claimId)) throw new SourcedError(`Unknown claim: "${claimId}"`);
+    need(who, "use.who");
+    const now = this.#stamp();
+    const use      = { seq: this.#uses.length + 1, id: "u_" + randomHex(12), claim: claimId, scope: "private", who, when: now, withdrawn_when: now, after_review_seq: this.#lastReviewSeq() };
+    this.#uses.push(use);
+    this.#persist();
+    return copy(use);
+  }
+
+  // -- reading what stands --
+
+  /** Local revision for pending offers. The excerpt can survive a change of meaning in its source.
+   * Include cited claims, but keep all their identifiers and source hashes off the wire. */
+  claimRevision(claimId        )         {
+    const pending = [claimId];
+    const visited = new Set        ();
+    const basis = [];
+    const reviews = new Map(this.#reviews.map(r => [r.claim, r.id]));
+    const uses = new Map(this.#uses.map(u => [u.claim, u.id]));
+    while (pending.length) {
+      const id = pending.pop() ;
+      if (visited.has(id)) continue;
+      visited.add(id);
+      const claim = this.#claims.get(id);
+      if (!claim) throw new SourcedError(`Unknown claim: "${id}"`);
+      const sources = claim.quotes.map(q => this.#sources.get(this.#quotes.get(q) .source) .sha256);
+      basis.push([id, reviews.get(id), uses.get(id), sources]);
+      pending.push(...claim.cites);
+    }
+    return sha256Hex(JSON.stringify(basis));
+  }
+
+  /** The most recent review that changed what the claim says. */
+  #lastRewording(claimId        )                {
+    for (let i = this.#reviews.length - 1; i >= 0; i--) {
+      const r = this.#reviews[i];
+      if (r.claim === claimId && (r.decision === "corrected" || r.decision === "wrong_goal") && r.corrected_value) return r;
+    }
+    return null;
+  }
+
+  resolveClaim(claimId        )                {
+    return copy(this.#resolve(claimId, new Map(), []));
+  }
+
+  #resolve(claimId        , memo                            , path          )                {
+    const known = memo.get(claimId);
+    if (known) return known;
+    const claim = this.#claims.get(claimId);
+    if (!claim) throw new SourcedError(`Unknown claim: "${claimId}"`);
+    const revs = this.#reviews.filter((r) => r.claim === claimId);
+    const latest = revs.length ? revs[revs.length - 1] : null;
+    const assumed = !claim.quotes.length && !claim.cites.length;
+    const state             = latest ? latest.decision : assumed ? "assumed" : "guessed";
+    let standingWording = claim.wording;
+    let standingLabel = claim.label;
+    // A correction stays in force until another one replaces it. A later yes is a yes to the corrected words.
+    const reworded = this.#lastRewording(claimId);
+    if (reworded) {
+      if (claim.wording) standingWording = reworded.corrected_value ;
+      else standingLabel = reworded.corrected_value ;
+    }
+
+    let lastUse             = null;
+    for (const u of this.#uses) if (u.claim === claimId) lastUse = u;
+    const useScope           = lastUse ? lastUse.scope : "private";
+    let withdrawn = !!(lastUse && lastUse.withdrawn_when);
+    if (withdrawn && lastUse) {
+      let again         ;
+      if (lastUse.after_review_seq != null) {
+        const after = lastUse.after_review_seq;
+        again = revs.some((r) => (r.decision === "confirmed" || r.decision === "corrected") && r.seq > after);
+      } else {
+        // withdrawn by an earlier version of the library: compare the two clocks as times
+        const goneAt = parseTime(lastUse.withdrawn_when);
+        again = revs.some((r) => {
+          const t = parseTime(r.when);
+          return (r.decision === "confirmed" || r.decision === "corrected") && goneAt !== null && t !== null && t > goneAt;
+        });
+      }
+      withdrawn = !again;
+    }
+
+    let stale = false;
+    for (const citedId of claim.cites) {
+      if (citedId === claimId || path.includes(citedId)) {
+        stale = true; // a claim that rests on itself rests on nothing
+        break;
+      }
+      const cited = this.#resolve(citedId, memo, [...path, claimId]);
+      if (["not_true", "wrong_goal", "guessed", "assumed"].includes(cited.state) || cited.withdrawn || cited.stale) {
+        stale = true;
+        break;
+      }
+      const changed = this.#lastRewording(citedId);
+      if (changed) {
+        let later         ;
+        if (claim.after_review_seq != null) {
+          later = changed.seq > claim.after_review_seq;
+        } else {
+          const a = parseTime(changed.when);
+          const b = parseTime(claim.made_at);
+          later = a !== null && b !== null ? a >= b : changed.when >= claim.made_at;
+        }
+        if (later) {
+          stale = true;
+          break;
+        }
+      }
+    }
+
+    const quotes = claim.quotes.map((id) => this.#quotes.get(id)).filter((q)             => !!q);
+    if (!quotes.every((q) => this.quoteInSource(q))) stale = true; // the source no longer holds these words
+    const out                = {
+      claim, state, standing_wording: standingWording, standing_label: standingLabel, latest_review: latest,
+      stale, use_scope: useScope, withdrawn, resolved_quotes: quotes,
+    };
+    memo.set(claimId, out);
+    return out;
+  }
+
+  #resolveAll()                  {
+    const memo = new Map                       ();
+    return [...this.#claims.keys()].map((id) => this.#resolve(id, memo, []));
+  }
+
+  /** Reviewed claims that still stand. Guesses and stale claims are left out unless asked for. */
+  listClaims(options                                                                                               = {})                  {
+    const out                  = [];
+    for (const sc of this.#resolveAll()) {
+      if (sc.state === "not_true" || sc.state === "assumed" || sc.withdrawn) continue;
+      if (sc.state === "wrong_goal" && !(sc.latest_review && sc.latest_review.corrected_value)) continue;
+      if (!options.includeGuessed && sc.state === "guessed") continue;
+      if (!options.includeStale && sc.stale) continue;
+      if (options.labelPrefix && !sc.standing_label.startsWith(options.labelPrefix)) continue;
+      if (options.quoteId && !sc.claim.quotes.includes(options.quoteId)) continue;
+      out.push(sc);
+    }
+    return copy(out);
+  }
+
+  /** Every claim with its standing, in the order they were first saved. For review screens. */
+  allClaims()                  {
+    return copy(this.#resolveAll());
+  }
+
+  /** Claims whose ground moved: what they cite was corrected, rejected or withdrawn, or their quote left its source. */
+  staleClaims()                  {
+    return copy(this.#resolveAll().filter((sc) => sc.stale && !sc.withdrawn));
+  }
+
+  /** Guesses waiting for a person. */
+  pendingReviews(options                         = {})                  {
+    return copy(this.#resolveAll().filter((sc) => sc.state === "guessed" && (!options.nearOnly || sc.resolved_quotes.some((q) => q.match_kind === "near"))));
+  }
+
+  // -- encounters --
+
+  /** Record that a person met something. It never creates or confirms a claim. */
+  addEncounter(input                                                                                                                                                                                            )                    {
+    const enc            = {
+      seq: this.#encounters.length + 1,
+      id: input.id || "e_" + randomHex(12),
+      who: need(input.who, "encounter.who"),
+      app: need(input.app, "encounter.app"),
+      thing: need(input.thing, "encounter.thing"),
+      thing_is: oneOf                    (input.thing_is ?? "source", ENCOUNTER_THING_KINDS, "encounter.thing_is"),
+      maker: input.maker ?? "",
+      beside: input.beside ?? "",
+      axis: input.axis ?? "",
+      axis_author: input.axis_author ?? "",
+      act: oneOf        (input.act ?? "read", ENCOUNTER_ACTS, "encounter.act"),
+      when: input.when || this.#stamp(),
+    };
+    if (this.#encounters.some((e) => e.id === enc.id)) throw new SourcedError(`Encounter "${enc.id}" is already recorded.`);
+    this.#encounters.push(enc);
+    this.#persist();
+    const rows = this.listEncounters({ who: enc.who, thing: enc.thing, thingIs: enc.thing_is, includeFaded: true });
+    return rows.find((r) => r.encounter.id === enc.id) ?? rows[rows.length - 1];
+  }
+
+  /**
+   * Encounters with their pass number, the gap since the pass before, and whether a single sighting has faded.
+   * Meeting a source and meeting a re-telling of it are counted on separate tracks.
+   */
+  listEncounters(options                                                                                                                                 = {})                      {
+    const fadeDays = options.fadeAfterDays ?? 30;
+    const nowMs = parseTime(options.now) ?? this.#now().getTime();
+    const rows = this.#encounters
+      .filter((e) => (!options.who || e.who === options.who) && (!options.thing || e.thing === options.thing) &&
+        (!options.thingIs || e.thing_is === options.thingIs) && (!options.app || e.app === options.app))
+      .sort((a, b) => (a.when < b.when ? -1 : a.when > b.when ? 1 : a.seq - b.seq));
+    const tracks = new Map                     ();
+    for (const e of rows) {
+      const key = JSON.stringify([e.who, e.thing, e.thing_is]);
+      if (!tracks.has(key)) tracks.set(key, []);
+      tracks.get(key) .push(e);
+    }
+    const byId = new Map                           ();
+    for (const list of tracks.values()) {
+      let prev                = null;
+      list.forEach((e, i) => {
+        const cur = parseTime(e.when);
+        let gap = cur !== null && prev !== null ? (cur - prev) / 1000 : null;
+        if (gap !== null && gap < 0) gap = 0;
+        prev = cur ?? prev;
+        const faded = list.length === 1 && fadeDays > 0 && cur !== null && (nowMs - cur) / 1000 > fadeDays * 86400;
+        byId.set(e.id, { encounter: e, pass_number: i + 1, is_first_sight: i === 0, gap_seconds: gap, faded });
+      });
+    }
+    return copy(rows.map((e) => byId.get(e.id) ).filter((se) => options.includeFaded || !se.faded));
+  }
+
+  // -- one record, one file --
+
+  /** The whole record as plain data, the same shape Python's `Store.export_record()` gives. */
+  exportRecord()             {
+    return copy({
+      format: RECORD_FORMAT,
+      version: RECORD_VERSION,
+      exported_at: this.#stamp(),
+      sources: [...this.#sources.values()],
+      quotes: [...this.#quotes.values()],
+      claims: [...this.#claims.values()],
+      reviews: this.#reviews,
+      uses: this.#uses,
+      encounters: this.#encounters,
+    });
+  }
+
+  /** Load an exported record. Every row is checked on the way in, and a bad file loads nothing. */
+  #load(data     )       {
+    if (!data || typeof data !== "object" || data.format !== RECORD_FORMAT) throw new SourcedError(`Not a ${RECORD_FORMAT} file.`);
+    if (data.version !== RECORD_VERSION) throw new SourcedError(`Unknown ${RECORD_FORMAT} version ${data.version}; this library reads version ${RECORD_VERSION}.`);
+    if (this.#sources.size || this.#quotes.size || this.#claims.size || this.#reviews.length || this.#uses.length || this.#encounters.length) {
+      throw new SourcedError("Loading a record needs an empty record: this one already holds rows.");
+    }
+    const list = (key        )        => {
+      const rows = data[key] ?? [];
+      if (!Array.isArray(rows)) throw new SourcedError(`${key} must be a list.`);
+      return rows;
+    };
+    const sources = new Map                ();
+    for (const s of list("sources")) {
+      need(s.id, "source.id");
+      if (typeof s.text !== "string" || !s.text) throw new SourcedError("source.text must not be empty.");
+      const sha = sha256Hex(s.text);
+      if (s.sha256 && s.sha256 !== sha) throw new SourcedError(`source.sha256 mismatch for "${s.id}".`);
+      sources.set(s.id, {
+        id: s.id, sha256: sha, kind: oneOf            (s.kind ?? "text", SOURCE_KINDS, "source.kind"), text: s.text, origin: s.origin ?? "",
+        timings: copy(s.timings ?? []), messages: copy(s.messages ?? []), saved_by: s.saved_by ?? "",
+      });
+    }
+    const quotes = new Map               ();
+    for (const q of list("quotes")) {
+      need(q.id, "quote.id");
+      if (!sources.has(q.source)) throw new SourcedError(`Quote "${q.id}" names unknown source "${q.source}".`);
+      if (!Number.isInteger(q.start_char) || !Number.isInteger(q.end_char) || q.start_char < 0 || q.end_char <= q.start_char) {
+        throw new SourcedError(`Quote "${q.id}" has no valid place in its source.`);
+      }
+      need(q.text, "quote.text");
+      quotes.set(q.id, {
+        id: q.id, source: q.source, start_char: q.start_char, end_char: q.end_char, text: q.text, before: q.before ?? "", after: q.after ?? "",
+        start_sec: q.start_sec ?? null, end_sec: q.end_sec ?? null, message_id: q.message_id ?? null,
+        match_kind: oneOf           (q.match_kind ?? "exact", MATCH_KINDS, "quote.match_kind"), diff: q.diff ?? "",
+      });
+    }
+    const claims = new Map               ();
+    for (const c of list("claims")) {
+      need(c.id, "claim.id");
+      need(c.label, "claim.label");
+      const claim        = {
+        id: c.id, label: c.label, polarity: oneOf          (c.polarity ?? "affirms", POLARITIES, "claim.polarity"), quotes: [...(c.quotes ?? [])],
+        wording: c.wording ?? "", cites: [...(c.cites ?? [])], unanticipated: !!c.unanticipated, confidence: c.confidence ?? 0,
+        reason: c.reason ?? "", judge: c.judge ?? "", made_at: need(c.made_at, "claim.made_at"),
+        after_review_seq: Number.isInteger(c.after_review_seq) ? c.after_review_seq : null,
+      };
+      for (const qid of claim.quotes) if (!quotes.has(qid)) throw new SourcedError(`Claim "${claim.id}" names unknown quote "${qid}".`);
+      claims.set(claim.id, claim);
+    }
+    for (const c of claims.values()) for (const cid of c.cites) if (!claims.has(cid)) throw new SourcedError(`Claim "${c.id}" cites unknown claim "${cid}".`);
+    const reviews           = [];
+    let lastSeq = 0;
+    for (const r of list("reviews")) {
+      if (!claims.has(r.claim)) throw new SourcedError(`Review "${r.id}" names unknown claim "${r.claim}".`);
+      if (!Number.isInteger(r.seq) || r.seq <= lastSeq) throw new SourcedError("Reviews must carry rising whole-number seq values.");
+      lastSeq = r.seq;
+      const decision = oneOf          (r.decision, ["confirmed", "corrected", "not_true", "wrong_goal"], "review.decision");
+      checkReviewWords(decision, r.corrected_value ?? null);
+      reviews.push({
+        seq: r.seq, id: need(r.id, "review.id"), claim: r.claim, who: need(r.who, "review.who"), role: need(r.role, "review.role"), decision,
+        corrected_value: r.corrected_value ?? null, when: need(r.when, "review.when"), device: r.device ?? "",
+      });
+    }
+    const uses        = [];
+    for (const u of list("uses")) {
+      if (!claims.has(u.claim)) throw new SourcedError(`Use "${u.id}" names unknown claim "${u.claim}".`);
+      const target = claims.get(u.claim) ;
+      if (u.scope !== "private" && !target.quotes.length && !target.cites.length) {
+        throw new SourcedError(`Use "${u.id}" would share a claim without a quote or citation.`);
+      }
+      uses.push({
+        seq: uses.length + 1, id: need(u.id, "use.id"), claim: u.claim, scope: oneOf          (u.scope, USE_SCOPES, "use.scope"), who: need(u.who, "use.who"),
+        when: need(u.when, "use.when"), withdrawn_when: u.withdrawn_when ?? null, after_review_seq: Number.isInteger(u.after_review_seq) ? u.after_review_seq : null,
+      });
+    }
+    const encounters              = [];
+    for (const e of list("encounters")) {
+      encounters.push({
+        seq: encounters.length + 1, id: need(e.id, "encounter.id"), who: need(e.who, "encounter.who"), app: need(e.app, "encounter.app"),
+        thing: need(e.thing, "encounter.thing"), thing_is: oneOf                    (e.thing_is ?? "source", ENCOUNTER_THING_KINDS, "encounter.thing_is"),
+        maker: e.maker ?? "", beside: e.beside ?? "", axis: e.axis ?? "", axis_author: e.axis_author ?? "",
+        act: oneOf        (e.act ?? "read", ENCOUNTER_ACTS, "encounter.act"), when: need(e.when, "encounter.when"),
+      });
+    }
+    this.#sources = sources;
+    this.#quotes = quotes;
+    this.#claims = claims;
+    this.#reviews = reviews;
+    this.#uses = uses;
+    this.#encounters = encounters;
+  }
+}
+
+/**
+ * Two people, two records, and both say yes before any words cross.
+ *
+ *   1. Offer.   A has a reviewed claim and has said it may be shared. A's offer carries the claim's label and a
+ *               sealed fingerprint of the claim. It carries none of the words.
+ *   2. Ask.     B sees the label and asks to see the claim. That is B's yes.
+ *   3. Release. A answers the ask. That is A's yes. Only now do the wording and the exact quote travel.
+ *               A claim that was withdrawn, rejected, gone stale, or changed since the offer is not released.
+ *   4. Receive. B checks the release against the fingerprint from step 1, and B's record notes an encounter:
+ *               the app opened a representation. No inference about reading, agreement or learning follows.
+ *
+ * Each message is plain data and can be carried as a short code (copy, paste) with no server in between.
+ * The codes are not encrypted and not signed: whoever holds a release code can read it, and a name is
+ * whatever its sender typed.
+ *
+ * Finding who to offer to starts from a question. Everyone who answers the same question has the same topic,
+ * so nothing has to read anyone's text to match them. A Question names the topic; an offer may say which
+ * question it answers; a Board is a question with the offers made on it, and still carries none of the words.
+ */
+
+/** A question people answer. Its id is made from its words, so the same question is the same everywhere. */
+
+/** A question and the offers made on it: who is open, and nothing they wrote. */
+
+/** What the offering side keeps to itself until it releases. */
+
+/** The most offers one board carries, so its code still fits in a link. */
+const BOARD_LIMIT = 30;
+
+const CODE_PREFIX = "sourced1.";
+const MAX_CODE_LENGTH = 200_000;
+
+function exchangeStamp()         {
+  return new Date().toISOString().slice(0, 19) + "+00:00";
+}
+
+/** An offer id as this library makes them. A pasted code cannot bring any other key into a page's own lists. */
+function checkedOfferId(value         )         {
+  if (typeof value !== "string" || !/^o_[0-9a-f]{12}$/.test(value)) throw new SourcedError("This code names no offer.");
+  return value;
+}
+
+function checkedText(value         , what        , max = 2000)         {
+  if (typeof value !== "string" || !value.trim() || value.length > max) throw new SourcedError(`${what} is missing or too long.`);
+  return value;
+}
+
+/** The card with its keys in a fixed order, so the same claim always gives the same fingerprint. */
+function cardText(card            )         {
+  return JSON.stringify([card.label, card.polarity, card.wording, card.state, card.from, card.quotes.map((q) => [q.text, q.before, q.after, q.source])]);
+}
+
+function cardFingerprint(salt        , card            )         {
+  return sha256Hex(salt + "\n" + cardText(card));
+}
+
+/** The claim as it stands now, if it may be shared. Throws with the reason when it may not. */
+function shareableCard(record               , claimId        , from        )             {
+  const sc = record.resolveClaim(claimId);
+  if (sc.withdrawn) throw new SourcedError("This claim was taken back, so it is not shared.");
+  if (sc.state !== "confirmed" && sc.state !== "corrected") throw new SourcedError("Only a claim you have said yes to can be shared.");
+  if (sc.stale) throw new SourcedError("What this claim rests on has changed. Review it again before sharing it.");
+  if (sc.use_scope === "private") throw new SourcedError("This claim is private. Say it may be shared first.");
+  // Corrections to label-only claims replace the label itself. An offer would disclose the correction.
+  if (!sc.claim.wording.trim()) throw new SourcedError("Give the claim separate wording and a public topic before offering it.");
+  checkedText(sc.standing_label, "The public topic", QUESTION_MAX);
+  return {
+    label: sc.standing_label,
+    polarity: sc.claim.polarity,
+    wording: sc.standing_wording,
+    state: sc.state,
+    from,
+    // The surrounding text and source ID belong to the local record. Keep empty v1 fields for older readers.
+    quotes: sc.resolved_quotes.map((q) => ({ text: q.text, before: "", after: "", source: "" })),
+  };
+}
+
+/** Step 1. A offers a claim: the label goes out, the words stay home. */
+function makeOffer(record               , claimId        , from        , question           )                                    {
+  checkedText(from, "Your name", 80);
+  const card = shareableCard(record, claimId, from);
+  if (question && card.label !== question.text) throw new SourcedError("This claim is not an answer to that question.");
+  const salt = randomHex(32);
+  const id = "o_" + randomHex(12);
+  const offer        = { kind: "sourced-offer", v: 1, id, from, label: card.label, fingerprint: cardFingerprint(salt, card), made_at: exchangeStamp() };
+  if (question) offer.question = question.id;
+  return { offer, keep: { offer_id: id, claim_id: claimId, salt, revision: record.claimRevision(claimId) } };
+}
+
+/** The longest question, in characters. A question is also the label of every answer to it. */
+const QUESTION_MAX = 200;
+
+/** The id of a question, made from its words with spaces and capitals evened out. */
+function questionId(text        )         {
+  return "q_" + sha256Hex(text.trim().replace(/\s+/g, " ").toLowerCase()).slice(0, 12);
+}
+
+/** A question to put to people. Whoever answers it can offer their answer on it. */
+function makeQuestion(text        , from        )           {
+  checkedText(from, "Your name", 80);
+  const clean = checkedText(text, "The question", 2000).trim().replace(/\s+/g, " ");
+  if (clean.length > QUESTION_MAX) throw new SourcedError(`A question can be at most ${QUESTION_MAX} characters.`);
+  return { kind: "sourced-question", v: 1, id: questionId(clean), text: clean, from, made_at: exchangeStamp() };
+}
+
+/**
+ * The board for a question: the offers made on it, newest first, one per person, at most BOARD_LIMIT.
+ * Offers on other questions are left out. Like each offer, the board carries no one's words.
+ */
+function makeBoard(question          , offers         )        {
+  const byPerson = new Map               ();
+  for (const o of [...offers].sort((a, b) => (a.made_at < b.made_at ? 1 : a.made_at > b.made_at ? -1 : 0))) {
+    if (o.question !== question.id || o.label !== question.text) continue;
+    if (!byPerson.has(o.from)) byPerson.set(o.from, o);
+  }
+  return { kind: "sourced-board", v: 1, question, offers: [...byPerson.values()].slice(0, BOARD_LIMIT), made_at: exchangeStamp() };
+}
+
+/** Step 2. B asks to see what was offered. */
+function makeAsk(offer       , from        )      {
+  checkedText(from, "Your name", 80);
+  if (from === offer.from) throw new SourcedError("This is your own offer.");
+  return { kind: "sourced-ask", v: 1, offer_id: offer.id, from, to: offer.from, made_at: exchangeStamp() };
+}
+
+/** The exact card the sender can inspect locally before agreeing to share. */
+function previewOffer(record               , offer       , keep           )             {
+  if (keep.offer_id !== offer.id) throw new SourcedError("This is a different offer.");
+  const card = shareableCard(record, keep.claim_id, offer.from);
+  if (keep.revision !== record.claimRevision(keep.claim_id)) {
+    throw new SourcedError("The source, review or sharing permission may have changed. Check the context and make a new offer.");
+  }
+  if (card.label !== offer.label || cardFingerprint(keep.salt, card) !== offer.fingerprint) {
+    throw new SourcedError("The content to share has changed. Offer it again.");
+  }
+  return card;
+}
+
+/** Step 3. Recheck the record at the moment of release, even after a successful preview. */
+function makeRelease(record               , offer       , keep           , ask     )          {
+  if (ask.offer_id !== offer.id) throw new SourcedError("This ask is for a different offer.");
+  if (ask.to !== offer.from) throw new SourcedError("This ask was sent to someone else.");
+  if (ask.from === offer.from) throw new SourcedError("This is your own offer.");
+  const card = previewOffer(record, offer, keep);
+  return { kind: "sourced-release", v: 1, offer_id: offer.id, from: offer.from, to: ask.from, salt: keep.salt, card, made_at: exchangeStamp() };
+}
+
+/** True when a release is exactly what the offer promised. */
+function releaseMatchesOffer(offer       , release         )          {
+  return release.offer_id === offer.id && release.from === offer.from && release.card.from === offer.from &&
+    release.card.label === offer.label && cardFingerprint(release.salt, release.card) === offer.fingerprint;
+}
+
+/** Step 4. The app can open a release in the background. Only record what it observed. */
+function receiveRelease(record               , offer       , release         , me        )                    {
+  if (release.to !== me) throw new SourcedError("This was shared with someone else.");
+  if (!releaseMatchesOffer(offer, release)) throw new SourcedError("This is not what was offered, so it was not taken in.");
+  const thing = "claim:" + offer.id;
+  const seen = record.listEncounters({ who: me, thing, thingIs: "representation", includeFaded: true });
+  if (seen.length) return seen[0];
+  return record.addEncounter({ who: me, app: "exchange", thing, thing_is: "representation", maker: offer.from, axis: offer.label, act: "opened" });
+}
+
+function toBase64Url(textIn        )         {
+  const bytes = new TextEncoder().encode(textIn);
+  let binary = "";
+  for (const b of bytes) binary += String.fromCharCode(b);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function fromBase64Url(code        )         {
+  const padded = code.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (code.length % 4)) % 4);
+  const binary = atob(padded);
+  return new TextDecoder("utf-8", { fatal: true }).decode(Uint8Array.from(binary, (c) => c.charCodeAt(0)));
+}
+
+/** A message as a code a person can copy and paste. */
+function encodeMessage(message                 )         {
+  if (message.kind === "sourced-board") {
+    const offers = message.offers.map(({ id, from, fingerprint, made_at }) => ({ id, from, fingerprint, made_at }));
+    return CODE_PREFIX + toBase64Url(JSON.stringify({ ...message, offers }));
+  }
+  return CODE_PREFIX + toBase64Url(JSON.stringify(message));
+}
+
+function checkedOffer(m     , made_at        )        {
+  if (!m || typeof m !== "object") throw new SourcedError("This code is damaged. Copy it again, all of it.");
+  if (typeof m.fingerprint !== "string" || !/^[0-9a-f]{64}$/.test(m.fingerprint)) throw new SourcedError("This offer has no fingerprint.");
+  const offer        = { kind: "sourced-offer", v: 1, id: checkedOfferId(m.id), from: checkedText(m.from, "sender", 80), label: checkedText(m.label, "label", 200), fingerprint: m.fingerprint, made_at };
+  if (m.question !== undefined) {
+    if (typeof m.question !== "string" || !/^q_[0-9a-f]{12}$/.test(m.question)) throw new SourcedError("This offer names no question.");
+    offer.question = m.question;
+  }
+  return offer;
+}
+
+/** A question from outside. Its id is worked out again from its words, so a code cannot pass one question off as another. */
+function checkedQuestion(m     , made_at        )           {
+  if (!m || typeof m !== "object") throw new SourcedError("This code is damaged. Copy it again, all of it.");
+  const text = checkedText(m.text, "The question", QUESTION_MAX);
+  if (text !== text.trim().replace(/\s+/g, " ")) throw new SourcedError("This question is damaged. Copy it again, all of it.");
+  return { kind: "sourced-question", v: 1, id: questionId(text), text, from: checkedText(m.from, "sender", 80), made_at };
+}
+
+/** Read a pasted code. Everything in it is checked, because it comes from outside. */
+function decodeMessage(code        )                  {
+  const trimmed = String(code).trim();
+  if (!trimmed.startsWith(CODE_PREFIX) || trimmed.length > MAX_CODE_LENGTH) throw new SourcedError("This is not a Sourced code.");
+  let m     ;
+  try {
+    m = JSON.parse(fromBase64Url(trimmed.slice(CODE_PREFIX.length)));
+  } catch {
+    throw new SourcedError("This code is damaged. Copy it again, all of it.");
+  }
+  if (!m || typeof m !== "object" || m.v !== 1) throw new SourcedError("This code is from a version this page does not read.");
+  const made_at = typeof m.made_at === "string" ? m.made_at.slice(0, 40) : "";
+  if (m.kind === "sourced-offer") {
+    return checkedOffer(m, made_at);
+  }
+  if (m.kind === "sourced-question") return checkedQuestion(m, made_at);
+  if (m.kind === "sourced-board") {
+    if (!Array.isArray(m.offers) || m.offers.length > BOARD_LIMIT) throw new SourcedError("This board is damaged. Copy it again, all of it.");
+    const question = checkedQuestion(m.question, typeof m.question?.made_at === "string" ? m.question.made_at.slice(0, 40) : "");
+    // On a board every offer answers the board's question, so the code leaves each offer's label out.
+    const offers = m.offers.map((o     ) => checkedOffer({ ...o, label: question.text, question: question.id }, typeof o?.made_at === "string" ? o.made_at.slice(0, 40) : ""));
+    return { kind: "sourced-board", v: 1, question, offers, made_at };
+  }
+  if (m.kind === "sourced-ask") {
+    return { kind: "sourced-ask", v: 1, offer_id: checkedOfferId(m.offer_id), from: checkedText(m.from, "sender", 80), to: checkedText(m.to, "receiver", 80), made_at };
+  }
+  if (m.kind === "sourced-release") {
+    const c = m.card;
+    if (!c || typeof c !== "object" || !Array.isArray(c.quotes) || c.quotes.length > 50) throw new SourcedError("This code is damaged. Copy it again, all of it.");
+    const card             = {
+      label: checkedText(c.label, "label", 200), polarity: checkedText(c.polarity, "polarity", 20), wording: typeof c.wording === "string" ? c.wording.slice(0, 5000) : "",
+      state: checkedText(c.state, "state", 20), from: checkedText(c.from, "sender", 80),
+      quotes: c.quotes.map((q     ) => ({ text: checkedText(q.text, "quote", 20000), before: String(q.before ?? "").slice(0, 200), after: String(q.after ?? "").slice(0, 200), source: String(q.source ?? "").slice(0, 200) })),
+    };
+    return { kind: "sourced-release", v: 1, offer_id: checkedOfferId(m.offer_id), from: checkedText(m.from, "sender", 80), to: checkedText(m.to, "receiver", 80), salt: checkedText(m.salt, "salt", 80), card, made_at };
+  }
+  throw new SourcedError("This is not a Sourced code.");
+}
+// END sourced library
+
+// ---------------------------------------------------------------------------------------------------------------
+// The playground. Each person in this browser has their own SourcedRecord in local storage, and a small "desk"
+// of offers made and received. The rules are the library's; this part only draws them.
+
+const PREFIX = "sourced-playground:";
+const EXAMPLE = {
+  title: "Example: message about Friday",
+  text: "I can meet Friday this week. After that I am travelling, so I cannot promise anything until the end of the month.",
+  quote: "I can meet Friday",
+};
+const $ = (id) => document.getElementById(id);
+
+function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") node.className = v;
+    else if (k === "text") node.textContent = v;
+    else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else if (v === true) node.setAttribute(k, "");
+    else if (v !== false && v != null) node.setAttribute(k, v);
+  }
+  for (const c of children) if (c != null) node.append(c);
+  return node;
+}
+
+function readJson(key, fallback) {
+  try {
+    const raw = localStorage.getItem(PREFIX + key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch (err) {
+    console.warn("could not read", key, err);
+    return fallback;
+  }
+}
+
+function writeJson(key, value) {
+  try {
+    localStorage.setItem(PREFIX + key, JSON.stringify(value));
+  } catch (err) {
+    console.warn("could not save", key, err);
+    notice("This browser would not save. What you do now is kept only until you close the page.", true);
+  }
+}
+
+function notice(text, bad = false) {
+  $("notice").replaceChildren(text ? el("div", { class: bad ? "verdict bad" : "note", text }) : "");
+}
+
+// ---- people ---------------------------------------------------------------------------------------------------
+
+let people = readJson("people", { names: [], current: "" });
+if (!Array.isArray(people.names)) people = { names: [], current: "" };
+let me = people.names.includes(people.current) ? people.current : people.names[0] || "";
+let record = null;
+let desk = null;
+let addingPerson = false;
+
+function openPerson(name) {
+  me = name;
+  people.current = name;
+  writeJson("people", people);
+  try {
+    record = new SourcedRecord({ storage: browserStorage(PREFIX + "record:" + name), device: "playground" });
+  } catch (err) {
+    console.warn(err);
+    notice("The saved record for this person could not be read. It was left as it is, and you have a fresh one for now.", true);
+    record = new SourcedRecord({ device: "playground" });
+  }
+  desk = readJson("desk:" + name, { made: {}, seen: {} });
+  if (!desk.made || !desk.seen) desk = { made: {}, seen: {} };
+  currentSourceId = null;
+  addingSource = false;
+  $("result").replaceChildren();
+}
+
+function saveDesk() {
+  writeJson("desk:" + me, desk);
+}
+
+function renderPeople() {
+  const started = !!me && !addingPerson;
+  $("who-start").hidden = started;
+  $("who-bar").hidden = !started;
+  $("app").hidden = !me;
+  $("who-select").replaceChildren(...people.names.map((n) => el("option", { value: n, text: n, selected: n === me })));
+}
+
+$("who-start").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const name = $("who-name").value.trim();
+  if (!name) return;
+  if (!people.names.includes(name)) people.names.push(name);
+  addingPerson = false;
+  $("who-name").value = "";
+  openPerson(name);
+  takeFromBoard();
+  takePendingLink();
+  renderAll();
+});
+$("guide-first").addEventListener("click", () => {
+  const name = $("who-name").value.trim() || "Me";
+  if (!people.names.includes(name)) people.names.push(name);
+  addingPerson = false;
+  $("who-name").value = "";
+  openPerson(name);
+  takeFromBoard();
+  renderAll();
+  if (guideStep() === 0) guideNext();
+  $("h-guide").scrollIntoView({ block: "start" });
+});
+$("who-add").addEventListener("click", () => { addingPerson = true; renderPeople(); $("who-name").focus(); });
+$("who-select").addEventListener("change", (ev) => { openPerson(ev.target.value); notice(""); takeFromBoard(); renderAll(); });
+
+// ---- sources --------------------------------------------------------------------------------------------------
+
+let currentSourceId = null;
+let addingSource = false;
+let exampleQuoteWaiting = false;
+
+function titleOf(source) {
+  return source.origin || source.id;
+}
+
+function currentSource() {
+  const all = record.listSources();
+  return all.find((s) => s.id === currentSourceId) || all[all.length - 1] || null;
+}
+
+/** The source text with the given spans (counted in whole characters) marked. */
+function markedText(text, spans) {
+  const chars = Array.from(text);
+  const frag = document.createDocumentFragment();
+  let at = 0;
+  for (const [a, b] of [...spans].sort((x, y) => x[0] - y[0])) {
+    if (a < at) continue;
+    frag.append(chars.slice(at, a).join(""), el("mark", { text: chars.slice(a, b).join("") }));
+    at = b;
+  }
+  frag.append(chars.slice(at).join(""));
+  return frag;
+}
+
+function renderSources(spans = []) {
+  const all = record.listSources();
+  const has = all.length > 0;
+  const src = currentSource();
+  $("source-pick").hidden = !has;
+  $("quote-section").hidden = !has;
+  $("source-form").hidden = has && !addingSource;
+  $("source-cancel").hidden = !has;
+  $("source-select").replaceChildren(...all.map((s) => el("option", { value: s.id, text: titleOf(s), selected: !!src && s.id === src.id })));
+  $("source-view").replaceChildren(src ? markedText(src.text, spans) : "");
+}
+
+$("source-form").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const text = $("source-text").value;
+  if (!text.trim()) return;
+  const count = record.listSources().length + 1;
+  const title = $("source-title").value.trim() || `Source ${count}`;
+  let id = `source-${count}`;
+  while (record.getSource(id)) id += "-b";
+  record.addSource({ id, text, origin: title });
+  currentSourceId = id;
+  addingSource = false;
+  $("source-form").reset();
+  $("result").replaceChildren();
+  renderAll();
+  if (exampleQuoteWaiting && text === EXAMPLE.text) $("quote-text").value = EXAMPLE.quote;
+  exampleQuoteWaiting = false;
+  $("quote-text").focus();
+});
+$("source-example").addEventListener("click", () => {
+  $("source-title").value = EXAMPLE.title;
+  $("source-text").value = EXAMPLE.text;
+  exampleQuoteWaiting = true;
+});
+$("source-new").addEventListener("click", () => { addingSource = true; renderSources(); $("source-title").focus(); });
+$("source-cancel").addEventListener("click", () => { addingSource = false; $("source-form").reset(); renderSources(); });
+$("source-select").addEventListener("change", (ev) => { currentSourceId = ev.target.value; $("result").replaceChildren(); renderSources(); });
+
+// ---- the quote check ------------------------------------------------------------------------------------------
+
+const VERDICTS = {
+  exact: ["good", "These are the source's exact words."],
+  normalised: ["good", "The same words. Only capitals, punctuation or vowel marks differ, and the quote is kept as the source wrote it."],
+  stitched: ["good", "These are the source's words from more than one place, so they are kept as separate quotes."],
+  near: ["warn", "Close, but this is not what the source says."],
+  not_found: ["bad", "These words are not in this source, so nothing is kept."],
+};
+
+$("quote-form").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const src = currentSource();
+  const proposed = $("quote-text").value;
+  if (!src || !proposed.trim()) return;
+  const res = record.cutQuote(src.id, proposed);
+  const [tone, sentence] = VERDICTS[res.outcome];
+  const box = $("result");
+  box.replaceChildren(el("div", { class: `verdict ${tone}` }, el("strong", { text: sentence })));
+  renderSources(res.quotes.map((q) => [q.start_char, q.end_char]));
+  if (res.outcome === "not_found") return;
+  if (res.outcome === "near") {
+    box.append(
+      el("dl", { class: "pair" },
+        el("dt", { text: "You wrote" }), el("dd", { dir: "auto", text: proposed.trim() }),
+        el("dt", { text: "The source says" }), el("dd", { dir: "auto", text: res.quotes.map((q) => q.text).join(" … ") })),
+      el("p", { class: "soft small", text: "If you keep it, the source's words are kept, never yours." }));
+  }
+  const wording = el("input", { type: "text", id: "claim-wording", dir: "auto", maxlength: "300", placeholder: "For example: Fridays work for me" });
+  const topic = el("input", { type: "text", id: "claim-topic", dir: "auto", maxlength: "60", placeholder: "For example: availability" });
+  const form = el("form", {},
+    el("label", { for: "claim-wording", text: "What do you take this to mean?" }), wording,
+    el("label", { for: "claim-topic", text: "What is it about, in a word or two?" }), topic,
+    el("p", { class: "soft small", style: "margin-top:6px", text: "Your reading starts as a guess. An offer shows your name and topic before anyone asks. Keep sensitive details out of the topic." }),
+    el("div", { class: "row" }, el("button", { class: "main", type: "submit", text: res.outcome === "near" ? "Keep the source's words with this guess" : "Keep this quote with this guess" })));
+  form.addEventListener("submit", (ev2) => {
+    ev2.preventDefault();
+    if (!wording.value.trim()) { wording.focus(); return; }
+    record.addClaim({ label: topic.value.trim() || "note", wording: wording.value.trim(), quotes: res.quotes.map((q) => q.id), judge: "person" });
+    $("quote-text").value = "";
+    box.replaceChildren(el("div", { class: "verdict good" }, el("strong", { text: "Kept as a guess. It is in your record below, waiting for your yes." })));
+    renderAll();
+  });
+  box.append(form);
+});
+
+// ---- the record -----------------------------------------------------------------------------------------------
+
+const DECISION_WORDS = { confirmed: "Said yes", corrected: "Corrected to", not_true: "Said it is not true", wrong_goal: "Said it misses the point" };
+
+function tagFor(sc) {
+  if (sc.withdrawn) return ["no", "Taken back"];
+  if (sc.state === "not_true") return ["no", "You said this is not true"];
+  if (sc.state === "wrong_goal") return ["no", "You questioned the goal"];
+  if (sc.stale) return ["old", "Out of date: what it rests on changed"];
+  if (sc.state === "confirmed" || sc.state === "corrected") return ["yes", sc.latest_review?.who === GUIDE.reviewer ? "Scripted review" : "You said yes"];
+  return ["guess", "A guess, not reviewed"];
+}
+
+function tryIt(action) {
+  try {
+    action();
+    notice("");
+  } catch (err) {
+    if (!(err instanceof SourcedError)) throw err;
+    notice(err.message, true);
+  }
+  renderAll();
+}
+
+function claimCard(sc) {
+  const claim = sc.claim;
+  const [tagClass, tagText] = tagFor(sc);
+  const standing = (sc.state === "confirmed" || sc.state === "corrected") && !sc.withdrawn && !sc.stale;
+  const card = el("div", { class: "card", "data-claim": claim.id }, el("span", { class: `tag ${tagClass}`, text: tagText }));
+  card.append(el("div", { class: `wording${sc.withdrawn || sc.state === "not_true" ? " struck" : ""}`, dir: "auto", text: sc.standing_wording || sc.standing_label }));
+  card.append(el("div", { class: "topic", dir: "auto", text: `About: ${sc.standing_label}` }));
+
+  for (const q of sc.resolved_quotes) {
+    const src = record.getSource(q.source);
+    const passage = el("div", { class: "passage", dir: "auto" });
+    passage.append(q.before ? "…" + q.before : "", el("mark", { text: q.text }), q.after ? q.after + "…" : "");
+    card.append(passage, el("div", { class: "soft small", text: `From: ${src ? titleOf(src) : "a source"}` }));
+  }
+  for (const cited of claim.cites) {
+    const under = record.resolveClaim(cited);
+    card.append(el("div", { class: "soft small", dir: "auto", text: `Rests on: ${under.standing_wording || under.standing_label}` }));
+  }
+
+  const reviews = record.listReviews(claim.id);
+  if (reviews.length) {
+    const list = el("ul", { class: "history soft small" });
+    for (const r of reviews) {
+      const when = r.who + " · " + new Date(r.when).toLocaleString();
+      list.append(el("li", { dir: "auto", text: r.decision === "corrected" ? `Corrected to "${r.corrected_value}" (${when})` : `${DECISION_WORDS[r.decision]} (${when})` }));
+    }
+    card.append(list);
+  }
+
+  const correction = el("input", { type: "text", dir: "auto", maxlength: "300", "aria-label": "Corrected wording", placeholder: "The wording you would stand behind" });
+  const correctForm = el("form", { hidden: true }, el("label", { text: "Corrected wording" }), correction,
+    el("div", { class: "row" }, el("button", { class: "main", type: "submit", text: "Keep the correction" })));
+  correctForm.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    if (!correction.value.trim()) { correction.focus(); return; }
+    tryIt(() => record.review(claim.id, me, "person", "corrected", correction.value));
+  });
+
+  const plan = el("input", { type: "text", dir: "auto", maxlength: "300", "aria-label": "Something that rests on this", placeholder: "For example: Book every Friday" });
+  const planForm = el("form", { hidden: true }, el("label", { text: "Something that rests on this" }), plan,
+    el("p", { class: "soft small", style: "margin-top:6px", text: "A plan, a summary, a next step. It goes out of date if you later correct or take back what it rests on." }),
+    el("div", { class: "row" }, el("button", { class: "main", type: "submit", text: "Keep it" })));
+  planForm.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    if (!plan.value.trim()) { plan.focus(); return; }
+    tryIt(() => {
+      const made = record.addClaim({ label: "plan", wording: plan.value.trim(), cites: [claim.id], judge: "person" });
+      record.review(made.id, me, "person", "confirmed");
+    });
+  });
+
+  const row = el("div", { class: "row" });
+  const yesText = sc.withdrawn || sc.state === "not_true" ? "Yes after all" : "Yes, that is right";
+  if (!standing && !sc.stale) row.append(el("button", { class: "main", type: "button", text: yesText, onclick: () => tryIt(() => record.review(claim.id, me, "person", "confirmed")) }));
+  if (sc.stale && !sc.withdrawn) card.append(el("p", { class: "soft small", text: "Nothing downstream should use this as it is. If it still holds, add it again on what stands now." }));
+  if (!sc.stale) row.append(el("button", { type: "button", text: "Correct the wording", onclick: () => { correctForm.hidden = false; correction.focus(); } }));
+  if (sc.state !== "not_true" && !sc.stale) row.append(el("button", { type: "button", text: "Not true", onclick: () => tryIt(() => record.review(claim.id, me, "person", "not_true")) }));
+  if (!sc.stale && !sc.withdrawn && sc.state !== "wrong_goal" && sc.state !== "not_true") {
+    row.append(el("button", { type: "button", text: "This asks the wrong question", onclick: () => tryIt(() => record.review(claim.id, me, "person", "wrong_goal")) }));
+  }
+  if (sc.state === "wrong_goal" && !sc.withdrawn) {
+    card.append(el("p", { class: "soft small", text: "This reading is on hold. You can leave it here or return to the source above and start from a different question." }));
+  }
+  if (standing) {
+    row.append(el("button", { type: "button", text: "Add something that rests on this", onclick: () => { planForm.hidden = false; plan.focus(); } }));
+    if (sc.latest_review?.who === me && sc.latest_review.who !== GUIDE.reviewer && claim.wording.trim()) {
+      row.append(el("button", { type: "button", text: "Offer this to someone", onclick: () => offerClaim(claim.id) }));
+    }
+    row.append(el("button", { type: "button", text: "Take it back", onclick: () => tryIt(() => record.withdrawUse(claim.id, me)) }));
+  }
+  card.append(row, correctForm, planForm);
+  return card;
+}
+
+function renderRecord() {
+  const all = record.allClaims();
+  $("record-section").hidden = all.length === 0;
+  $("record").replaceChildren(...all.reverse().map(claimCard));
+}
+
+// ---- the guided example ---------------------------------------------------------------------------------------
+
+// Distinct IDs preserve previous examples in existing local records.
+const GUIDE = {
+  source: "guide-mentor-v1-message", reading: "guide-mentor-v1-reading",
+  decision: "guide-mentor-v1-roster", plan: "guide-mentor-v1-plan",
+  copy: "guide-mentor-v1-copy", language: "guide-mentor-v1-language",
+  title: "Fictional mentoring example", reviewer: "Fictional reviewer",
+  text: "I may leave Beirut this year. I could still mentor the team online. I speak Arabic.",
+  quote: "I may leave Beirut this year.",
+  wording: "No longer available to mentor",
+  roster: "Remove from mentor pool",
+  corrected: "Open to mentoring online",
+};
+
+// Reopening the page must not re-confirm a claim the visitor edited in the record.
+function guideStep() {
+  if (!record.getSource(GUIDE.source)) return 0;
+  if (!record.getClaim(GUIDE.reading)) return 1;
+  const reading = record.resolveClaim(GUIDE.reading);
+  const built = [GUIDE.decision, GUIDE.plan, GUIDE.language, GUIDE.copy].filter(id => record.getClaim(id));
+  if (!built.length && reading.state === "guessed" && !reading.withdrawn) return 2;
+  if (built.length !== 4 || reading.withdrawn || reading.latest_review?.who !== GUIDE.reviewer) return -1;
+  if (built.some(id => {
+    const sc = record.resolveClaim(id);
+    return sc.withdrawn || sc.latest_review?.who !== GUIDE.reviewer;
+  })) return -1;
+  if (reading.state === "corrected" && reading.standing_wording === GUIDE.corrected) return 5;
+  return reading.state === "confirmed" ? 3 : -1;
+}
+
+function guideNext() {
+  const step = guideStep();
+  const reviewer = GUIDE.reviewer;
+  const quote = text => record.cutQuote(GUIDE.source, text).quotes.map(q => q.id);
+  const keep = (id, label, wording, links) => {
+    record.addClaim({ id, label, wording, ...links, judge: "script" });
+    record.review(id, reviewer, "person", "confirmed");
+  };
+  tryIt(() => {
+    if (step === 0) record.addSource({ id: GUIDE.source, text: GUIDE.text, origin: GUIDE.title });
+    else if (step === 1) {
+      record.addClaim({ id: GUIDE.reading, label: "availability", wording: GUIDE.wording, quotes: quote(GUIDE.quote), judge: "script" });
+    } else if (step === 2) {
+      record.review(GUIDE.reading, reviewer, "person", "confirmed");
+      keep(GUIDE.decision, "roster", GUIDE.roster, { cites: [GUIDE.reading] });
+      keep(GUIDE.plan, "invitations", "Skip remote invitation", { cites: [GUIDE.decision] });
+      keep(GUIDE.language, "language", "Speaks Arabic", { quotes: quote("I speak Arabic.") });
+      keep(GUIDE.copy, "copy", GUIDE.roster, { quotes: quote(GUIDE.quote) });
+    } else if (step === 3) record.review(GUIDE.reading, reviewer, "person", "corrected", GUIDE.corrected);
+  });
+}
+
+function guideClaim(id, name) {
+  const sc = record.resolveClaim(id);
+  const [tagClass, tagText] = tagFor(sc);
+  const status = tagClass === "yes" ? "Current in the record" : tagClass === "old" ? "Needs review" : tagText;
+  if (tagClass === "yes" && id === GUIDE.copy && record.resolveClaim(GUIDE.decision).stale) {
+    return el("div", { class: "card", "data-guide-claim": id }, el("div", { class: "soft small", text: name }),
+      el("span", { class: "tag no", text: "Still current · missed by the correction" }),
+      el("div", { class: "wording", text: sc.standing_wording || sc.standing_label }));
+  }
+  return el("div", { class: "card", "data-guide-claim": id }, el("div", { class: "soft small", text: name }),
+    el("span", { class: `tag ${tagClass}`, text: status }),
+    el("div", { class: "wording", text: sc.standing_wording || sc.standing_label }));
+}
+
+function guideBeat(number, title, ...body) {
+  return el("div", { class: "beat", "data-beat": String(number) }, el("h3", {}, el("span", { class: "step", text: String(number) }), title), ...body);
+}
+
+function renderGuide() {
+  const box = $("guide");
+  const step = guideStep();
+  box.replaceChildren();
+  const say = (text) => el("p", { text });
+  if (step < 0) {
+    box.append(say("You changed a demo entry. Your edits are in the record below. To replay the example, add a new person."));
+    return;
+  }
+  if (step >= 1) {
+    const src = record.getSource(GUIDE.source);
+    box.append(guideBeat(1, "The message", el("div", { class: "passage", text: src.text })));
+  }
+  if (step >= 2) {
+    const cut = record.resolveClaim(GUIDE.reading).resolved_quotes[0];
+    box.append(guideBeat(2, "What the organiser wrote down",
+      say(`The organiser stopped at “${cut.text}” Does that sentence support this reading?`),
+      step === 2 ? guideClaim(GUIDE.reading, "First reading") : el("div", { class: step >= 5 ? "wording struck" : "wording", text: GUIDE.wording })));
+  }
+  if (step >= 3) {
+    box.append(guideBeat(3, "Who gets invited?",
+      say("A reviewer accepted that reading. The roster now says to remove the mentor, so the team will skip the online invitation. A second list copied the decision and kept only the original quote.")));
+  }
+  if (step >= 5) {
+    box.append(guideBeat(4, "The sentence they missed", say("“I could still mentor the team online.” The reviewer corrected the reading. Both reviews are in the history."),
+      guideClaim(GUIDE.reading, "Revised reading")));
+  }
+  if (step >= 3) {
+    box.append(guideBeat(step === 3 ? 4 : 5, step === 3 ? "Before the correction" : "Check both lists",
+      guideClaim(GUIDE.decision, "Roster · cites the reading"),
+      guideClaim(GUIDE.plan, "Invitation · cites the roster"),
+      guideClaim(GUIDE.language, "Language · cites its own sentence"),
+      guideClaim(GUIDE.copy, "Second list · cites only the first sentence"),
+      step === 5 ? say("The second list still excludes the mentor. It lost the link to the reading, so the correction missed it. Who will fix that list? What would you still need to ask the mentor before scheduling them?") : null));
+  }
+  if (step >= 5) return;
+  const next = ["Read the message", "See the organiser’s interpretation", "Simulate accepting the mistake", "Correct the reading and check both lists"][step];
+  box.append(el("div", { class: "row" }, el("button", { class: "main", type: "button", id: "guide-next", text: next, onclick: guideNext })));
+}
+
+// ---- the question and its board -------------------------------------------------------------------------------
+
+/** One sample question, so the page has something to answer before anyone sends one. */
+const SAMPLE_QUESTION = "What is one thing you learned this week that you want to keep?";
+let askingQuestion = false;
+
+function currentQuestion() {
+  const saved = readJson("question", null);
+  try {
+    if (saved) return decodeMessage(encodeMessage(saved));
+  } catch (err) { console.warn(err); }
+  return makeQuestion(SAMPLE_QUESTION, "Sourced playground");
+}
+
+function setQuestion(question) {
+  writeJson("question", question);
+  askingQuestion = false;
+}
+
+/** Every offer on this question that this person holds: their own, and the ones other people sent. */
+function offersOn(question) {
+  const mine = Object.values(desk.made).filter((m) => {
+    if (m.offer.question !== question.id) return false;
+    try { previewOffer(record, m.offer, m.keep); return true; }
+    catch (err) { if (!(err instanceof SourcedError)) throw err; return false; }
+  }).map((m) => m.offer);
+  const theirs = Object.values(desk.seen).map((s) => s.offer);
+  return [...mine, ...theirs].filter((o) => o.question === question.id);
+}
+
+function answerId(question) {
+  return "answer-" + question.id;
+}
+
+function keepAnswer(question, text, open) {
+  tryIt(() => {
+    const id = answerId(question);
+    record.addSource({ id, text, origin: `My answer to: ${question.text}` });
+    const cut = record.cutQuote(id, text);
+    record.addClaim({ id, label: question.text, wording: "My answer", quotes: cut.quotes.map((q) => q.id), judge: "person" });
+    record.review(id, me, "person", "confirmed");
+    if (open) openOnQuestion(question);
+  });
+}
+
+function openOnQuestion(question) {
+  const id = answerId(question);
+  if (record.resolveClaim(id).use_scope === "private") record.setUse(id, "project", me);
+  const { offer, keep } = makeOffer(record, id, me, question);
+  desk.made[offer.id] = { offer, keep, asks: [], released: {} };
+  saveDesk();
+  postToBoard(offer);
+}
+
+function renderQuestion() {
+  const box = $("question");
+  const question = currentQuestion();
+  box.replaceChildren();
+  box.append(el("div", { class: "wording", id: "question-text", dir: "auto", text: question.text }));
+
+  if (askingQuestion) {
+    const input = el("input", { type: "text", id: "question-new", dir: "auto", maxlength: String(QUESTION_MAX), placeholder: "A question for your class, your team, your friends" });
+    const form = el("form", {}, el("label", { for: "question-new", text: "Your question" }), input,
+      el("div", { class: "row" }, el("button", { class: "main", type: "submit", text: "Use this question" }),
+        el("button", { type: "button", text: "Cancel", onclick: () => { askingQuestion = false; renderQuestion(); } })));
+    form.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      if (!input.value.trim()) { input.focus(); return; }
+      tryIt(() => setQuestion(makeQuestion(input.value, me)));
+    });
+    box.append(form);
+    return;
+  }
+
+  const id = answerId(question);
+  const mine = record.getClaim(id) ? record.resolveClaim(id) : null;
+  const offers = makeBoard(question, offersOn(question)).offers;
+  const myOffer = offers.some((o) => o.from === me);
+  if (!mine) {
+    const answer = el("textarea", { id: "answer-text", class: "short", dir: "auto", required: true });
+    const open = el("input", { type: "checkbox", id: "answer-open" });
+    const form = el("form", {},
+      el("label", { for: "answer-text", text: "Your answer. Sharing it takes a separate step." }), answer,
+      el("label", { class: "check" }, open, " I am open to a penpal on this question. Others will see my name on the board, and none of my answer."),
+      el("div", { class: "row" }, el("button", { class: "main", type: "submit", text: "Keep my answer" })));
+    form.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      if (!answer.value.trim()) { answer.focus(); return; }
+      keepAnswer(question, answer.value, open.checked);
+    });
+    box.append(form);
+  } else if (myOffer) {
+    box.append(el("p", { class: "soft small", text: "Your answer is in your record below, and you are on the board. Someone has to ask, and you have to say yes, before they read it." }));
+  } else {
+    const standing = (mine.state === "confirmed" || mine.state === "corrected") && !mine.withdrawn && !mine.stale;
+    box.append(el("p", { class: "soft small", text: "Your answer is in your record below. You have no current offer on this board." }));
+    if (standing) box.append(el("div", { class: "row" }, el("button", { type: "button", id: "answer-open-later", text: "I am open to a penpal on this question", onclick: () => tryIt(() => openOnQuestion(question)) })));
+  }
+
+  box.append(el("h3", { text: "The board: who is open on this question" }));
+  if (!offers.length) box.append(el("p", { class: "soft small", text: "Nobody yet. Send the question to people, or add a second person here to try both sides." }));
+  const list = el("div", { id: "board" });
+  for (const offer of offers) {
+    const row = el("div", { class: "card", "data-board": offer.from });
+    if (offer.from === me) {
+      row.append(el("div", { dir: "auto", text: "You" }));
+    } else {
+      const seen = desk.seen[offer.id];
+      row.append(el("div", { dir: "auto", text: offer.from }));
+      if (seen && seen.release) row.append(el("div", { class: "soft small", text: "Said yes to you. What they shared is under \"Offered to you\" below." }));
+      else if (seen && seen.ask) row.append(el("div", { class: "soft small", text: "You asked. The link to send them is under \"Offered to you\" below." }));
+      else if (seen) {
+        row.append(el("div", { class: "row" }, el("button", { type: "button", text: "Ask to see their answer", onclick: () => {
+          tryIt(() => { seen.ask = makeAsk(seen.offer, me); saveDesk(); postToBoard(seen.ask); });
+          $("h-others").scrollIntoView({ behavior: "smooth", block: "start" });
+        } })));
+      }
+    }
+    list.append(row);
+  }
+  box.append(list);
+  box.append(linkRow(question, "Send the question to people"));
+  if (offers.length) box.append(linkRow(makeBoard(question, offers), "Send the board: the question and who is open, and none of the answers"));
+  box.append(el("div", { class: "row" }, el("button", { class: "link", type: "button", id: "question-change", text: "Ask a different question", onclick: () => { askingQuestion = true; renderQuestion(); $("question-new").focus(); } })));
+}
+
+// ---- with someone else ----------------------------------------------------------------------------------------
+
+function linkFor(message) {
+  return location.href.split("#")[0] + "#" + encodeMessage(message);
+}
+
+/** A line with a link to send: a share button where the device has one, and a copy button everywhere. */
+function linkRow(message, label) {
+  const link = linkFor(message);
+  const input = el("input", { type: "text", readonly: true, value: link, "aria-label": label });
+  input.addEventListener("focus", () => input.select());
+  const copy = el("button", { type: "button", text: "Copy link" });
+  copy.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(link);
+      copy.textContent = "Copied";
+    } catch {
+      input.focus();
+      input.select();
+      copy.textContent = "Select and copy";
+    }
+    setTimeout(() => { copy.textContent = "Copy link"; }, 2500);
+  });
+  const box = el("div", { class: "linkbox" }, input, copy);
+  if (navigator.share) {
+    box.append(el("button", { type: "button", text: "Share", onclick: () => navigator.share({ url: link }).catch(() => {}) }));
+  }
+  return el("div", {}, el("div", { class: "soft small", style: "margin-top:8px", text: label }), box);
+}
+
+/** Messages made in this browser are also left on a shared board, so a second person here sees them without a link. */
+function postToBoard(message) {
+  const board = readJson("board", []);
+  board.push(encodeMessage(message));
+  writeJson("board", board.slice(-200));
+}
+
+function takeFromBoard() {
+  if (!me) return;
+  for (const code of readJson("board", [])) {
+    try { take(decodeMessage(code), true); } catch (err) { /* a line that is not for this person */ }
+  }
+}
+
+/** Take in a message. Returns a sentence saying what happened. */
+function take(m, quiet = false) {
+  if (m.kind === "sourced-question") {
+    if (quiet) return "";
+    setQuestion(m);
+    return `${m.from} sent a question. It is at the top of the page.`;
+  }
+  if (m.kind === "sourced-board") {
+    if (quiet) return "";
+    setQuestion(m.question);
+    for (const offer of m.offers) take(offer, true);
+    return `This board has ${m.offers.length === 1 ? "one person" : m.offers.length + " people"} open on the question at the top of the page.`;
+  }
+  if (m.kind === "sourced-offer") {
+    if (m.from === me) { if (!quiet) return "This is your own offer. Send its link to someone else."; return ""; }
+    if (!desk.seen[m.id]) { desk.seen[m.id] = { offer: m, ask: null, release: null }; saveDesk(); }
+    return m.question ? `${m.from} is open on a question. They are on the board at the top of the page.` : `${m.from} has offered you something. It is under "Offered to you" below.`;
+  }
+  if (m.kind === "sourced-ask") {
+    const mine = desk.made[m.offer_id];
+    if (m.to !== me || !mine) { if (quiet) return ""; throw new SourcedError(`This ask is for ${m.to}, about an offer that was not made here.`); }
+    if (!mine.asks.some((a) => a.from === m.from)) { mine.asks.push(m); saveDesk(); }
+    return `${m.from} asks to see what you offered. It is under "Your offers" below.`;
+  }
+  if (m.kind === "sourced-release") {
+    const seen = desk.seen[m.offer_id];
+    if (m.to !== me || !seen) { if (quiet) return ""; throw new SourcedError(`This was shared with ${m.to}. Open the offer link first, as ${m.to}.`); }
+    if (!seen.ask) { if (quiet) return ""; throw new SourcedError("You have not asked to see this offer in this browser."); }
+    if (!seen.release) {
+      receiveRelease(record, seen.offer, m, me);
+      seen.release = m;
+      saveDesk();
+    }
+    return `${m.from} said yes. What they shared is under "Offered to you" below.`;
+  }
+  return "";
+}
+
+function offerClaim(claimId) {
+  tryIt(() => {
+    if (record.resolveClaim(claimId).use_scope === "private") record.setUse(claimId, "project", me);
+    const { offer, keep } = makeOffer(record, claimId, me);
+    desk.made[offer.id] = { offer, keep, asks: [], released: {} };
+    saveDesk();
+    postToBoard(offer);
+  });
+  $("h-others").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function sharedCard(card, preview = false) {
+  const box = el("div", {});
+  box.append(el("div", { class: "wording", dir: "auto", text: card.wording || card.label }));
+  for (const q of card.quotes) {
+    const passage = el("div", { class: "passage", dir: "auto" });
+    passage.append(q.before ? "…" + q.before : "", el("mark", { text: q.text }), q.after ? q.after + "…" : "");
+    box.append(passage);
+  }
+  box.append(el("div", { class: "soft small", text: `Review: ${card.state}. Claim: ${card.polarity}.` }));
+  if (preview) return box;
+  box.append(
+    el("div", { class: "soft small", text: `This matches the offer under the name ${card.from}. The sender’s identity is unverified.` }),
+    el("div", { class: "soft small", text: "The app opened this card. Your record leaves open whether you read it, agree with it or learned anything from it." }));
+  return box;
+}
+
+function renderOthers() {
+  const box = $("others");
+  box.replaceChildren();
+  const made = Object.values(desk.made);
+  const seen = Object.values(desk.seen);
+  if (!made.length && !seen.length) {
+    box.append(el("p", { class: "soft", text: "Nothing yet. Say yes to something in your record, then press \"Offer this to someone\"." }));
+    return;
+  }
+  if (made.length) box.append(el("h3", { text: "Your offers" }));
+  for (const m of made.reverse()) {
+    const card = el("div", { class: "card", "data-offer": m.offer.id }, el("div", { class: "wording", dir: "auto", text: `You offered: ${m.offer.label}` }));
+    let preview;
+    try {
+      preview = previewOffer(record, m.offer, m.keep);
+    } catch (err) {
+      if (!(err instanceof SourcedError)) throw err;
+      card.append(el("p", { class: "note", text: err.message + " Previously sent links cannot be recalled." }));
+      box.append(card);
+      continue;
+    }
+    card.append(el("div", { class: "soft small", text: "The offer shows your name and topic, plus a fingerprint for checking the final link." }), linkRow(m.offer, "Send this link to the person you are offering it to"));
+    if (m.asks.length) {
+      card.append(el("div", { class: "card", "data-preview": m.offer.id },
+        el("strong", { text: "What the final link shares" }), sharedCard(preview, true),
+        el("p", { class: "soft small", text: "Check that the excerpt includes any conditions that matter. The link also carries your names and topic. Anyone with it can read it." })));
+    }
+    for (const ask of m.asks) {
+      const done = Object.hasOwn(m.released, ask.from) && m.released[ask.from];
+      const line = el("div", { class: "card" }, el("div", { dir: "auto", text: done ? `You said yes to ${ask.from}.` : `${ask.from} asks to see this.` }));
+      if (done) line.append(linkRow(done, `Send this link to ${ask.from}. It carries the wording and the quote.`));
+      else {
+        line.append(el("div", { class: "row" }, el("button", { class: "main", type: "button", text: `Yes, share it with ${ask.from}`, onclick: () => tryIt(() => {
+          // Another tab may have changed or withdrawn the claim since this preview was drawn.
+          const latest = new SourcedRecord({ storage: browserStorage(PREFIX + "record:" + me) });
+          const release = makeRelease(latest, m.offer, m.keep, ask);
+          m.released = { ...m.released, [ask.from]: release };
+          saveDesk();
+          postToBoard(release);
+        }) })));
+      }
+      card.append(line);
+    }
+    box.append(card);
+  }
+  if (seen.length) box.append(el("h3", { text: "Offered to you" }));
+  for (const s of seen.reverse()) {
+    const card = el("div", { class: "card", "data-seen": s.offer.id });
+    if (s.release) {
+      card.append(el("span", { class: "tag yes", text: `${s.offer.from} said yes` }), sharedCard(s.release.card));
+    } else {
+      card.append(el("div", { class: "wording", dir: "auto", text: `${s.offer.from} has something about: ${s.offer.label}` }));
+      if (s.ask) {
+        card.append(el("div", { class: "soft small", text: `You asked. Waiting for ${s.offer.from} to say yes.` }), linkRow(s.ask, `Send this link back to ${s.offer.from}`));
+      } else {
+        card.append(el("div", { class: "soft small", text: "That is all you can see until you ask and they say yes." }),
+          el("div", { class: "row" }, el("button", { class: "main", type: "button", text: "Ask to see it", onclick: () => tryIt(() => {
+            s.ask = makeAsk(s.offer, me);
+            saveDesk();
+            postToBoard(s.ask);
+          }) })));
+      }
+    }
+    box.append(card);
+  }
+}
+
+function openCode(text) {
+  const at = text.indexOf("sourced1.");
+  if (at === -1) throw new SourcedError("This is not a Sourced link or code.");
+  return take(decodeMessage(text.slice(at)));
+}
+
+$("code-form").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  try {
+    const said = openCode($("code-text").value);
+    $("code-text").value = "";
+    notice(said);
+  } catch (err) {
+    if (!(err instanceof SourcedError)) throw err;
+    notice(err.message, true);
+  }
+  renderAll();
+});
+
+/** A link someone sent carries its message after the #. Take it in, then clear it from the address bar. */
+let pendingLink = location.hash.startsWith("#sourced1.") ? location.hash.slice(1) : "";
+if (pendingLink) history.replaceState(null, "", location.pathname + location.search);
+
+function takePendingLink() {
+  if (!pendingLink || !me) return;
+  const code = pendingLink;
+  pendingLink = "";
+  try {
+    notice(openCode(code));
+    const about = decodeMessage(code).kind;
+    $(about === "sourced-question" || about === "sourced-board" ? "h-question" : "h-others").scrollIntoView({ block: "start" });
+  } catch (err) {
+    if (!(err instanceof SourcedError)) throw err;
+    notice(err.message, true);
+  }
+}
+
+// ---- the whole page -------------------------------------------------------------------------------------------
+
+function renderAll() {
+  renderPeople();
+  if (!me) return;
+  renderGuide();
+  renderQuestion();
+  renderSources();
+  renderRecord();
+  renderOthers();
+}
+
+$("export").addEventListener("click", () => {
+  if (!record) return;
+  const blob = new Blob([JSON.stringify(record.exportRecord(), null, 2)], { type: "application/json" });
+  const link = el("a", { href: URL.createObjectURL(blob), download: "sourced-record.json" });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+});
+
+let clearArmed = false;
+$("clear").addEventListener("click", (ev) => {
+  const resting = "Clear everything in this browser";
+  if (!clearArmed) {
+    clearArmed = true;
+    ev.target.textContent = "Press again to erase every person, source, quote and review here";
+    setTimeout(() => { clearArmed = false; ev.target.textContent = resting; }, 5000);
+    return;
+  }
+  clearArmed = false;
+  ev.target.textContent = resting;
+  try {
+    for (const key of Object.keys(localStorage)) if (key.startsWith(PREFIX) || key === "sourced-playground-v1") localStorage.removeItem(key);
+  } catch (err) { console.warn(err); }
+  people = { names: [], current: "" };
+  me = "";
+  record = null;
+  desk = null;
+  notice("");
+  renderAll();
+});
+
+// A second tab in the same browser: when it posts to the board, take it in here too.
+window.addEventListener("storage", (ev) => {
+  if (me && ev.key === PREFIX + "record:" + me) {
+    record = new SourcedRecord({ storage: browserStorage(ev.key), device: "playground" });
+    renderQuestion();
+    renderRecord();
+    renderOthers();
+  }
+  if (ev.key === PREFIX + "board" && me) { takeFromBoard(); renderQuestion(); renderOthers(); }
+  if (ev.key === PREFIX + "question" && me) renderQuestion();
+});
+
+if (me) {
+  openPerson(me);
+  takeFromBoard();
+  takePendingLink();
+} else if (pendingLink) {
+  notice("Someone sent you a Sourced link. Type your name to open it.");
+}
+renderAll();
+</script>
+</body>
+</html>

@@ -123,7 +123,7 @@ def handle_mcp_request(
         return _ok({
             "protocolVersion": "2024-11-05",
             "capabilities": {"tools": {}},
-            "serverInfo": {"name": "sourced-core", "version": "0.4.0"},
+            "serverInfo": {"name": "sourced-core", "version": "0.5.0"},
         })
     if method == "tools/list":
         return _ok({"tools": MCP_TOOLS})

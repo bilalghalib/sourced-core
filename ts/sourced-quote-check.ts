@@ -52,7 +52,7 @@ const TASHKEEL_RE = /[\u0610-\u061a\u064b-\u0652\u0656-\u065f\u0670\u06d6-\u06dc
 const NO_SPACE_SCRIPT_RE = /[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\u{20000}-\u{2fa1f}]/u;
 const MAX_OCCURRENCES = 2000;
 
-interface TokenSpan {
+export interface TokenSpan {
   norm: string;
   start: number;
   end: number;
@@ -65,7 +65,7 @@ interface TimedSpan {
   tEndSec: number;
 }
 
-function tokenizeWithSpans(text: string): TokenSpan[] {
+export function tokenizeWithSpans(text: string): TokenSpan[] {
   const out: TokenSpan[] = [];
   for (const m of text.matchAll(WORD_RE)) {
     const raw = m[0];
@@ -78,7 +78,7 @@ function tokenizeWithSpans(text: string): TokenSpan[] {
 }
 
 /** Widen a span so it never starts or stops inside a word ("I can" is not a quote from "I cannot"). */
-function wholeWordSpan(text: string, start: number, end: number, tokens: TokenSpan[]): [number, number] {
+export function wholeWordSpan(text: string, start: number, end: number, tokens: TokenSpan[]): [number, number] {
   let s = start;
   let e = end;
   for (const t of tokens) {
@@ -89,7 +89,7 @@ function wholeWordSpan(text: string, start: number, end: number, tokens: TokenSp
   return [s, e];
 }
 
-function similarity(a: string, b: string): number {
+export function similarity(a: string, b: string): number {
   if (a === b) return 1.0;
   if (!a.length || !b.length) return 0.0;
   // Indel similarity: (|a| + |b| - levenshtein_indel) / (|a| + |b|), matching rapidfuzz.fuzz.ratio

@@ -1,14 +1,21 @@
 # `sourced-core`
 
-**Keep exact words. Make aims explicit. Let humans confirm or redirect. Drop stale plans automatically.**
+**A model of a person must never become the person.**
 
-Made by [Bilal Ghalib](https://bilalghalib.com) at [Adab Studio](https://adab.studio). Contact: [bg@bilalghalib.com](mailto:bg@bilalghalib.com).
+A mentor says, “I may leave Beirut this year.” The words are exact. Someone reads them as “Unavailable”
+and takes the mentor off the list. The next sentence was “I could still mentor the team online.”
 
-`sourced-core` is a small (about 3,500 lines), zero-server, MIT-licensed Python library backed by **one SQLite file** (plus a ~320-line zero-dependency TypeScript quote-check twin in `ts/`). Two tools on the same computer can open one `sourced.db` file—directly or via `sourced-core mcp`—so a correction you make in one tool immediately updates the next and invalidates downstream plans built on the old guess.
+Sourced keeps the original words, who interpreted them, who reviewed that interpretation and what use they allowed.
+You can contest the question itself. A correction flags decisions that cite the old reading, including decisions
+that cite those decisions. Someone still has to fix any list that lost the link, and ask the mentor before booking them.
 
-For cross-device/cloud sharing, OAuth capability grants, pairwise IDs, and per-read access receipts, use hosted Sourced at **[sourced.adab.studio](https://sourced.adab.studio)**.
+Made by [Bilal Ghalib](https://bilalghalib.com) at [Adab Studio](https://adab.studio). [Contact Bilal](mailto:bg@bilalghalib.com).
 
----
+## Try it
+
+Open [playground/index.html](playground/index.html) from a local checkout and choose **Try the mentoring example**.
+The fictional example runs offline without a model. Look for the second list that missed the correction.
+For a personal example, use made-up material. The browser profile holds the records for all its local names.
 
 ## Install
 
@@ -26,39 +33,53 @@ python3 -m pip install "git+https://github.com/bilalghalib/sourced-core.git"
 
 To pin a version in another repo, or to work on the library, see [INSTALL.md](https://github.com/bilalghalib/sourced-core/blob/main/INSTALL.md).
 
----
+## What is in it
 
-## Before vs. After (The "Friday Mistake")
+- **Python** stores the record in one SQLite file. Tools that share that file resolve linked claims on each read.
+- **[JavaScript](js/README.md)** keeps records in memory or browser storage, imports and exports the same v1 file,
+  and lets two people offer, request and share a card. An offer exposes the name and topic. Anyone with the final
+  link can read it. Names are self-reported and a withdrawal cannot recall a copy.
+- **[WordPress](wordpress/sourced-quotes/readme.txt)** and the [page embed](js/examples/embed.html) report how a quotation
+  matches its source. Deciding whether the interpretation follows remains a separate task.
+- **[Hosted Sourced](https://sourced.adab.studio)** is separate from this local library.
 
-You say in Tool A: **`"I can meet Friday this week."`**
-A background pass guesses **`"Fridays work for me"`** and drafts a recurring plan **`"Book Fridays"`**.
+## What a correction changes
 
 ```python
+from tempfile import TemporaryDirectory
+from pathlib import Path
 from sourced_core import Claim, Source, Store
 
-store = Store("./record.db")
-src = store.add_source(Source(id="chat-1", kind="chat", text="I can meet Friday this week."))
-quote = store.cut_quote("chat-1", "I can meet Friday this week.").quotes[0]
-
-guess = store.add_claim(Claim(label="availability", quotes=[quote.id], wording="Fridays work for me", judge="llm"))
-
-# 1. Unreviewed guesses stay quarantined: default reads are empty, and public/project sharing is refused
-assert store.list_claims() == []
-# store.set_use(guess.id, "public", who="app")  # -> ValueError: unreviewed guess cannot leave private scope
-
-# 2. You correct it once -> "This Friday only"
-store.review(guess.id, who="bilal", role="person", decision="confirmed")
-plan = store.add_claim(Claim(label="plan.calendar", wording="Book Fridays", cites=[guess.id]))
-store.review(plan.id, who="bilal", role="person", decision="confirmed")
-
-store.review(guess.id, who="bilal", role="person", decision="corrected", corrected_value="This Friday only")
-
-# 3. Tool B reads tomorrow: sees "This Friday only" + exact quote, and "Book Fridays" automatically drops out as stale!
-assert [c.standing_wording for c in store.list_claims()] == ["This Friday only"]
-assert [c.standing_wording for c in store.stale_claims()] == ["Book Fridays"]
+with TemporaryDirectory() as tmp:
+    store = Store(Path(tmp) / "mentors.db")
+    text = "I may leave Beirut this year. I could still mentor the team online."
+    store.add_source(Source(id="note", kind="chat", text=text))
+    quote = store.cut_quote("note", "I may leave Beirut this year.").quotes[0]
+    guess = store.add_claim(Claim(label="availability", quotes=[quote.id], wording="Unavailable"))
+    assert store.list_claims() == []
+    store.review(guess.id, who="organiser", role="reviewer", decision="confirmed")
+    plan = store.add_claim(Claim(label="roster", wording="Remove mentor", cites=[guess.id]))
+    store.review(plan.id, who="organiser", role="reviewer", decision="confirmed")
+    store.review(guess.id, who="mentor", role="person", decision="corrected",
+                 corrected_value="Open to mentoring online")
+    assert [c.standing_wording for c in store.list_claims()] == ["Open to mentoring online"]
+    assert [c.standing_wording for c in store.stale_claims()] == ["Remove mentor"]
+    store.conn.close()
 ```
 
+The review history distinguishes the organiser's judgment from the mentor's reply. A local library records the
+roles supplied by the caller. Applications must authenticate people and decide who has authority for each action.
+
 Two more runnable versions, after cloning the repo: `python -m examples.friday_demo` (two tools sharing one record) and `python examples/mentor.py` (a fictional mentor who may leave Beirut: correcting one wrong reading flags the roster decision and the invitation plan built on it, leaves "Speaks Arabic" alone, and shows the one thing it can't catch, a copy saved without its link to the guess).
+
+## Reproduce the checks
+
+From the project root with Node 22.13 or newer, run `node --test js/test/exchange.test.ts`, then
+`node js/build.mjs --check`. One case adds a qualification without changing the quoted sentence.
+Releasing the earlier offer must fail. Another checks that opening a card creates an encounter and zero
+claims about the recipient. These tests establish software behavior. Learning requires a separate observation.
+See the [test instructions](js/README.md#tests) for Python, browser and WordPress checks.
+
 
 ---
 
@@ -79,7 +100,7 @@ Do **not** adopt `sourced-core` if a simpler single-app tool already fits your j
 ## Two Parsimonious Layers ("Ledger + Step")
 
 1. **Layer 1 — The Ledger (`Store` + `Frame`):**
-   - **5 SQLite tables:** `sources`, `quotes`, `claims`, `reviews`, `uses`.
+   - **Record tables** include `sources`, `quotes`, `claims`, `reviews`, `uses` and `encounters`.
    - **Quote cutter (`check_quote`):** `exact`, `normalised` (100% identical word sequence), `stitched` (`...` split into 2+ quotes), `near` (flagged with inline word diff `[-do not -> +don't+]`), `not_found` (refused).
    - **Three-way alignment:** `Frame(author, aim, default_move, labels)` makes the prompt author's aim explicit; `Claim.unanticipated=True` records corpus surprises (*"something else emerged"* in bulk VIA journals); `Review(decision="wrong_goal")` lets a participant redirect the aim itself.
    - *Bulk research projects (`Transcript Explorer`, `Erowid / VIA`) use Layer 1 and stop.*
