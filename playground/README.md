@@ -6,7 +6,9 @@ host. It runs the JavaScript library in `js/`, placed inline.
 Choose **Try the mentoring example** for a scripted walk-through. A fictional reviewer accepts an
 incorrect inference from an exact quote, then corrects it. The roster and the invitation linked through
 it need review. An independent language entry stays current. The same roster decision copied without
-its dependency also stays current, which is a limitation. This runs locally without a model and
+its dependency also stays current, which is a limitation. A scripted review cannot be offered as your own.
+Use **This asks the wrong question** on a reading to record a `wrong_goal` review, suspend the offer and
+flag dependent plans. You can leave the question open. This runs locally without a model and
 does not measure human judgement. Earlier examples keep their own IDs and history.
 
 To try your own example, use fictional material.
@@ -17,8 +19,9 @@ To try your own example, use fictional material.
    take it back. Something that rests on a claim goes out of date when the claim changes.
 4. Offer a claim. The other person sees your name and topic. They ask, you check the preview and choose
    whether to share. The release carries the wording, review state, polarity and selected quotes. The
-   surrounding text and local source identifiers stay on your device. Make a new offer if an older version
-   of the page included those details in its fingerprint.
+   surrounding text and local source identifiers stay on your device. Recreate offers made with older builds.
+   Changes to source text, reviews or permissions require a fresh offer. The receiving app logs the card
+   as opened, even if it arrived in the background. It makes no claim about what anyone read or learned.
 
 Anyone with the final link can read and forward the contents. A withdrawal stops future releases from
 that record. It cannot recall links already shared. The receiver needs to open the release in the same

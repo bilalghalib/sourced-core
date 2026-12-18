@@ -51,6 +51,7 @@ test("both say yes: offer, ask, release, and the receiver has met it but does no
   assert.equal(releaseAtB.card.quotes[0].text, "I know how to graft apple trees.");
   const met = receiveRelease(b, offerAtB, releaseAtB, "Bilal");
   assert.equal(met.encounter.thing_is, "representation");
+  assert.equal(met.encounter.act, "opened");
   assert.equal(met.encounter.maker, "Amal");
   assert.equal(b.listClaims({ includeGuessed: true }).length, 0); // met is not known
   assert.equal(b.allClaims().length, 0);
@@ -100,6 +101,47 @@ test("a claim taken back, rejected or changed after the offer is not released", 
     assert.throws(() => previewOffer(a, offer, keep), SourcedError);
     assert.throws(() => makeRelease(a, offer, keep, ask), SourcedError);
   }
+});
+
+test("a correction to a label-only claim never becomes a public topic", () => {
+  const a = amal();
+  a.addClaim({ id: "label", label: "private answer", quotes: a.getClaim("graft")!.quotes });
+  a.review("label", "Amal", "person", "corrected", "Private correction");
+  a.setUse("label", "project", "Amal");
+  assert.throws(() => makeOffer(a, "label", "Amal"), /separate wording/);
+});
+
+test("a pending offer cannot outlive its source context, review or permission", () => {
+  for (const change of [
+    (a: SourcedRecord) => a.addSource({ id: "note", text: "I know how to graft apple trees. Please do not sign me up to teach." }),
+    (a: SourcedRecord) => { a.review("graft", "Amal", "person", "not_true"); a.review("graft", "Amal", "person", "confirmed"); },
+    (a: SourcedRecord) => { a.setUse("graft", "private", "Amal"); a.setUse("graft", "project", "Amal"); },
+  ]) {
+    const a = amal();
+    a.review("graft", "Amal", "person", "confirmed");
+    a.setUse("graft", "project", "Amal");
+    const { offer, keep } = makeOffer(a, "graft", "Amal");
+    assert.ok(!JSON.stringify(offer).includes(keep.revision));
+    const ask = makeAsk(offer, "Bilal");
+    a.addSource({ id: "unrelated", text: "An unrelated entry" });
+    assert.equal(previewOffer(a, offer, keep).label, "skill.grafting");
+    change(a);
+    assert.equal(a.resolveClaim("graft").stale, false);
+    assert.throws(() => makeRelease(a, offer, keep, ask), /new offer/);
+    const fresh = makeOffer(a, "graft", "Amal");
+    assert.ok(previewOffer(a, fresh.offer, fresh.keep));
+  }
+});
+
+test("an indirect citation also depends on the original source context", () => {
+  const a = amal();
+  a.review("graft", "Amal", "person", "confirmed");
+  a.addClaim({ id: "plan", label: "course", wording: "Invite Amal", cites: ["graft"] });
+  a.review("plan", "Amal", "person", "confirmed");
+  a.setUse("plan", "project", "Amal");
+  const { offer, keep } = makeOffer(a, "plan", "Amal");
+  a.addSource({ id: "note", text: "I know how to graft apple trees. I am away this year." });
+  assert.throws(() => previewOffer(a, offer, keep), /new offer/);
 });
 
 test("a release that is not what was offered is not taken in", () => {

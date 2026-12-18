@@ -80,12 +80,13 @@ await bilal.goto(releaseLink);
 const got = await bilal.textContent("#others [data-seen]");
 assert.match(got, /The four tests for valid consent/);
 assert.match(got, /Consent must be freely given, specific, informed and unambiguous/);
-assert.match(got, /does not say that you know it/);
+assert.match(got, /The app opened this card/);
 assert.equal(await bilal.isVisible("#record-section"), false, "what Bilal met is not in Bilal's record as a claim");
 const bilalRecord = await bilal.evaluate(() => JSON.parse(localStorage.getItem("sourced-playground:record:Bilal")));
 assert.equal(bilalRecord.claims.length, 0);
 assert.equal(bilalRecord.encounters.length, 1);
 assert.equal(bilalRecord.encounters[0].thing_is, "representation");
+assert.equal(bilalRecord.encounters[0].act, "opened");
 
 // A stranger who gets hold of the last link cannot take it in as someone else.
 const carla = await person(await browser.newContext(), "Carla", releaseLink);
@@ -248,6 +249,7 @@ await guest.screenshot({ path: process.env.SHOT_DIR ? join(process.env.SHOT_DIR,
 await guest.locator("#h-guide").scrollIntoViewIfNeeded();
 await guest.locator("#guide-section").screenshot({ path: "/tmp/playground-guide-section.png" });
 
+assert.equal(await guest.locator('#record button:has-text("Offer this to someone")').count(), 0, "a scripted yes cannot stand in for the visitor");
 // Overriding the walk-through from the actual record must never be undone on reload.
 const item = guest.locator('#record [data-claim="guide-mentor-v1-reading"]');
 await item.getByRole("button", { name: "Correct the wording", exact: true }).click({timeout: 3000});
@@ -257,6 +259,16 @@ await guest.reload();
 assert.match(await guest.textContent("#guide"), /You changed a demo entry/);
 assert.equal(await item.locator(".wording").first().textContent(), "Ask the mentor first");
 assert.equal(await guest.locator("#guide-next").count(), 0);
+
+// The visitor can object to the question itself. That decision also suspends a pending offer.
+await item.getByRole("button", { name: "Offer this to someone" }).click();
+assert.equal(await guest.locator("#others [data-offer] .linkbox").count(), 1);
+await item.getByRole("button", { name: "This asks the wrong question" }).click();
+await guest.reload();
+assert.equal(await item.locator(".tag").textContent(), "You questioned the goal");
+assert.equal(await guest.locator("#others [data-offer] .linkbox").count(), 0);
+assert.equal(await item.getByRole("button", { name: "Offer this to someone" }).count(), 0);
+assert.equal(await guest.evaluate(() => JSON.parse(localStorage.getItem("sourced-playground:record:Me")).reviews.at(-1).decision), "wrong_goal");
 
 // ---- pasted markup stays text ----
 await keepClaim(one, '<img src=x onerror="document.title=1"> <b>bold</b> words here', "words here", "<script>document.title=2<\/script>", "<i>x</i>");

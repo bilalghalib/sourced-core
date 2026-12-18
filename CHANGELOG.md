@@ -4,9 +4,19 @@ Versions follow `0.MINOR.PATCH`. A new MINOR can change behaviour, and this file
 only fixes. Apps pin an exact tag, for example
 `sourced-core @ git+https://github.com/bilalghalib/sourced-core.git@v0.4.0`, and move up on purpose.
 
-## 0.5.0 (17 Dec 2026)
+## 0.5.0 (18 Dec 2026)
 
 Nothing an app pinned to 0.4.0 has to change.
+
+### Exchange and import safeguards
+
+- Older pending offers need to be created again. A change in source text, review or use invalidates
+  a pending offer even when the excerpt stays the same. The local revision stays with the sender.
+- The exchange requires separate claim wording and a public topic. Receipt records `opened`, which can
+  happen in the background. Existing encounter history is preserved.
+- Both importers reject blank corrections, confirmations carrying replacement text and non-private
+  use of a claim with no quote or citation.
+- The playground lets people challenge the question and keeps scripted approvals out of personal offers.
 
 ### Added
 

@@ -32,3 +32,17 @@ jobs:
           node-version: "22"
       - run: node --test "js/test/*.test.ts"
       - run: node js/build.mjs --check
+
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - working-directory: js
+        run: |
+          npm install --no-save --no-package-lock --ignore-scripts playwright@1.56.1
+          npx playwright install chromium --only-shell
+          npm run test:browser

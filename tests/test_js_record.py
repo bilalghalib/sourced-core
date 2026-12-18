@@ -103,6 +103,10 @@ def test_a_tampered_record_is_refused(tmp_path: pathlib.Path) -> None:
         lambda d: d["sources"][0].update(text=d["sources"][0]["text"] + " And I never said this."),
         lambda d: d["reviews"].append({**d["reviews"][0], "id": "r_x", "claim": "nobody", "seq": 99}),
         lambda d: d["reviews"][0].update(decision="blessed"),
+        lambda d: d["reviews"][0].update(decision="corrected", corrected_value=None),
+        lambda d: d["reviews"][0].update(decision="corrected", corrected_value="   "),
+        lambda d: d["reviews"][0].update(decision="confirmed", corrected_value="I did not agree"),
+        lambda d: d["claims"][0].update(quotes=[], cites=[]),
         lambda d: d["claims"][0].update(quotes=["q_missing"]),
         lambda d: d.update(version=2),
     ):

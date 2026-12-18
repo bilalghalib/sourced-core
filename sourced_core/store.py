@@ -107,6 +107,17 @@ def _plain_cell(value: object) -> object:
     return value
 
 
+def _check_review_words(norm_dec: str, corrected_value: Optional[str]) -> None:
+    if norm_dec == "corrected" and not (corrected_value and corrected_value.strip()):
+        raise ValueError("A 'corrected' review requires a non-empty corrected_value.")
+    if norm_dec == "confirmed" and corrected_value and corrected_value.strip():
+        # Saving both would keep the guess standing and quietly drop the person's own words.
+        raise ValueError(
+            "A 'confirmed' review cannot carry a corrected_value. Use decision='corrected' to put those "
+            "words in place of the guess, or leave corrected_value empty to confirm it as it stands."
+        )
+
+
 class Store:
     """One SQLite file per project."""
 
@@ -354,14 +365,7 @@ class Store:
         if self.get_claim(claim_id) is None:
             raise KeyError(f"Unknown claim: {claim_id!r}")
         norm_dec = normalize_decision(decision)
-        if norm_dec == "corrected" and not (corrected_value and corrected_value.strip()):
-            raise ValueError("A 'corrected' review requires a non-empty corrected_value.")
-        if norm_dec == "confirmed" and corrected_value and corrected_value.strip():
-            # Saving both would keep the guess standing and quietly drop the person's own words.
-            raise ValueError(
-                "A 'confirmed' review cannot carry a corrected_value. Use decision='corrected' to put those "
-                "words in place of the guess, or leave corrected_value empty to confirm it as it stands."
-            )
+        _check_review_words(norm_dec, corrected_value)
         rev = Review(claim=claim_id, who=who, role=role, decision=norm_dec,
                      corrected_value=corrected_value.strip() if corrected_value else None, device=self.device)
         self.conn.execute(
@@ -835,6 +839,7 @@ class Store:
             for r in data.get("reviews", []):
                 rev = Review(id=r["id"], claim=r["claim"], who=r["who"], role=r["role"], decision=r["decision"],
                              corrected_value=r.get("corrected_value"), when=r["when"], device=r.get("device", ""))
+                _check_review_words(rev.decision, rev.corrected_value)
                 if self.get_claim(rev.claim) is None:
                     raise ValueError(f"Review {rev.id!r} names unknown claim {rev.claim!r}.")
                 seq = r.get("seq")
@@ -847,8 +852,11 @@ class Store:
                 )
             for u in data.get("uses", []):
                 use = Use(id=u["id"], claim=u["claim"], scope=u["scope"], who=u["who"], when=u["when"], withdrawn_when=u.get("withdrawn_when"))
-                if self.get_claim(use.claim) is None:
+                target = self.get_claim(use.claim)
+                if target is None:
                     raise ValueError(f"Use {use.id!r} names unknown claim {use.claim!r}.")
+                if use.scope != "private" and not target.quotes and not target.cites:
+                    raise ValueError(f"Use {use.id!r} would share a claim without a quote or citation.")
                 after = u.get("after_review_seq")
                 self.conn.execute(
                     "INSERT INTO uses (id, claim, scope, who, made_at, withdrawn_at, after_review_seq) VALUES (?, ?, ?, ?, ?, ?, ?)",

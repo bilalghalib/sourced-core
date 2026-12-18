@@ -319,6 +319,15 @@ export function normalizeDecision(raw: string): Decision {
   throw new SourcedError(`Unknown review decision: "${raw}". Expected confirmed, corrected, not_true, or wrong_goal.`);
 }
 
+function checkReviewWords(norm: Decision, words: string | null): void {
+  if (words != null && typeof words !== "string") throw new SourcedError("A review correction must be text.");
+  if (norm === "corrected" && !words?.trim()) throw new SourcedError("A 'corrected' review requires a non-empty corrected value.");
+  if (norm === "confirmed" && words?.trim()) {
+    // Saving both would keep the guess standing and quietly drop the person's own words.
+    throw new SourcedError("A 'confirmed' review cannot carry a corrected value. Send 'corrected' to put those words in place of the guess.");
+  }
+}
+
 function need(value: unknown, what: string): string {
   if (typeof value !== "string" || !value) throw new SourcedError(`${what} must not be empty.`);
   return value;
@@ -627,11 +636,7 @@ export class SourcedRecord {
     need(role, "review.role");
     const norm = normalizeDecision(decision);
     const words = correctedValue && correctedValue.trim() ? correctedValue.trim() : null;
-    if (norm === "corrected" && !words) throw new SourcedError("A 'corrected' review requires a non-empty corrected value.");
-    if (norm === "confirmed" && words) {
-      // Saving both would keep the guess standing and quietly drop the person's own words.
-      throw new SourcedError("A 'confirmed' review cannot carry a corrected value. Send 'corrected' to put those words in place of the guess.");
-    }
+    checkReviewWords(norm, words);
     const rev: Review = {
       seq: this.#lastReviewSeq() + 1, id: "r_" + randomHex(12), claim: claimId, who, role, decision: norm,
       corrected_value: words, when: this.#stamp(), device: this.device,
@@ -678,6 +683,28 @@ export class SourcedRecord {
   }
 
   // -- reading what stands --
+
+  /** Local revision for pending offers. The excerpt can survive a change of meaning in its source.
+   * Include cited claims, but keep all their identifiers and source hashes off the wire. */
+  claimRevision(claimId: string): string {
+    const pending = [claimId];
+    const visited = new Set<string>();
+    const basis = [];
+    const reviews = new Map(this.#reviews.map(r => [r.claim, r.id]));
+    const uses = new Map(this.#uses.map(u => [u.claim, u.id]));
+    while (pending.length) {
+      const id = pending.pop()!;
+      if (visited.has(id)) continue;
+      visited.add(id);
+      const claim = this.#claims.get(id);
+      if (!claim) throw new SourcedError(`Unknown claim: "${id}"`);
+      const sources = claim.quotes.map(q => this.#sources.get(this.#quotes.get(q)!.source)!.sha256);
+      basis.push([id, reviews.get(id), uses.get(id), sources]);
+      pending.push(...claim.cites);
+    }
+    return sha256Hex(JSON.stringify(basis));
+  }
+
 
   /** The most recent review that changed what the claim says. */
   #lastRewording(claimId: string): Review | null {
@@ -935,6 +962,7 @@ export class SourcedRecord {
       if (!Number.isInteger(r.seq) || r.seq <= lastSeq) throw new SourcedError("Reviews must carry rising whole-number seq values.");
       lastSeq = r.seq;
       const decision = oneOf<Decision>(r.decision, ["confirmed", "corrected", "not_true", "wrong_goal"], "review.decision");
+      checkReviewWords(decision, r.corrected_value ?? null);
       reviews.push({
         seq: r.seq, id: need(r.id, "review.id"), claim: r.claim, who: need(r.who, "review.who"), role: need(r.role, "review.role"), decision,
         corrected_value: r.corrected_value ?? null, when: need(r.when, "review.when"), device: r.device ?? "",
@@ -943,6 +971,10 @@ export class SourcedRecord {
     const uses: Use[] = [];
     for (const u of list("uses")) {
       if (!claims.has(u.claim)) throw new SourcedError(`Use "${u.id}" names unknown claim "${u.claim}".`);
+      const target = claims.get(u.claim)!;
+      if (u.scope !== "private" && !target.quotes.length && !target.cites.length) {
+        throw new SourcedError(`Use "${u.id}" would share a claim without a quote or citation.`);
+      }
       uses.push({
         seq: uses.length + 1, id: need(u.id, "use.id"), claim: u.claim, scope: oneOf<UseScope>(u.scope, USE_SCOPES, "use.scope"), who: need(u.who, "use.who"),
         when: need(u.when, "use.when"), withdrawn_when: u.withdrawn_when ?? null, after_review_seq: Number.isInteger(u.after_review_seq) ? u.after_review_seq : null,

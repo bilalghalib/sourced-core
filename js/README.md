@@ -52,7 +52,14 @@ Use `previewOffer(record, offer, keep)` locally to show the sender the card. Che
 for missing qualifications. `makeRelease` rechecks the record and offer when the sender agrees. The card
 includes the claim wording, label, polarity, review state, sender and the selected excerpts. It leaves
 `before`, `after` and `source` empty for compatibility with v1 readers. The original source ID and surrounding
-passages stay in the local record. Recreate pending offers from older builds if the fingerprint has changed.
+passages stay in the local record.
+Keep the entire `OfferKeep` object private. Its local revision covers the source text, latest review and
+sharing permission, including cited claims. Changes require a fresh offer even if the quote survives.
+Recreate pending offers from older builds without this revision. Give each claim a separate public topic
+and wording. A label alone may contain a correction, so the exchange refuses label-only claims.
+
+On receipt, `opened` describes the app opening the card. It can happen in the background. An application
+needs separate evidence before saying that someone read, endorsed or learned anything from the card.
 
 A release link is readable by anyone who has it. Display names are self-reported. A matching fingerprint
 checks consistency with the offer, without authenticating the sender or confirming the claim's truth.

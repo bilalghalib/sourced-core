@@ -449,6 +449,15 @@ function normalizeDecision(raw        )           {
   throw new SourcedError(`Unknown review decision: "${raw}". Expected confirmed, corrected, not_true, or wrong_goal.`);
 }
 
+function checkReviewWords(norm          , words               )       {
+  if (words != null && typeof words !== "string") throw new SourcedError("A review correction must be text.");
+  if (norm === "corrected" && !words?.trim()) throw new SourcedError("A 'corrected' review requires a non-empty corrected value.");
+  if (norm === "confirmed" && words?.trim()) {
+    // Saving both would keep the guess standing and quietly drop the person's own words.
+    throw new SourcedError("A 'confirmed' review cannot carry a corrected value. Send 'corrected' to put those words in place of the guess.");
+  }
+}
+
 function need(value         , what        )         {
   if (typeof value !== "string" || !value) throw new SourcedError(`${what} must not be empty.`);
   return value;
@@ -754,11 +763,7 @@ class SourcedRecord {
     need(role, "review.role");
     const norm = normalizeDecision(decision);
     const words = correctedValue && correctedValue.trim() ? correctedValue.trim() : null;
-    if (norm === "corrected" && !words) throw new SourcedError("A 'corrected' review requires a non-empty corrected value.");
-    if (norm === "confirmed" && words) {
-      // Saving both would keep the guess standing and quietly drop the person's own words.
-      throw new SourcedError("A 'confirmed' review cannot carry a corrected value. Send 'corrected' to put those words in place of the guess.");
-    }
+    checkReviewWords(norm, words);
     const rev         = {
       seq: this.#lastReviewSeq() + 1, id: "r_" + randomHex(12), claim: claimId, who, role, decision: norm,
       corrected_value: words, when: this.#stamp(), device: this.device,
@@ -805,6 +810,27 @@ class SourcedRecord {
   }
 
   // -- reading what stands --
+
+  /** Local revision for pending offers. The excerpt can survive a change of meaning in its source.
+   * Include cited claims, but keep all their identifiers and source hashes off the wire. */
+  claimRevision(claimId        )         {
+    const pending = [claimId];
+    const visited = new Set        ();
+    const basis = [];
+    const reviews = new Map(this.#reviews.map(r => [r.claim, r.id]));
+    const uses = new Map(this.#uses.map(u => [u.claim, u.id]));
+    while (pending.length) {
+      const id = pending.pop() ;
+      if (visited.has(id)) continue;
+      visited.add(id);
+      const claim = this.#claims.get(id);
+      if (!claim) throw new SourcedError(`Unknown claim: "${id}"`);
+      const sources = claim.quotes.map(q => this.#sources.get(this.#quotes.get(q) .source) .sha256);
+      basis.push([id, reviews.get(id), uses.get(id), sources]);
+      pending.push(...claim.cites);
+    }
+    return sha256Hex(JSON.stringify(basis));
+  }
 
   /** The most recent review that changed what the claim says. */
   #lastRewording(claimId        )                {
@@ -1062,6 +1088,7 @@ class SourcedRecord {
       if (!Number.isInteger(r.seq) || r.seq <= lastSeq) throw new SourcedError("Reviews must carry rising whole-number seq values.");
       lastSeq = r.seq;
       const decision = oneOf          (r.decision, ["confirmed", "corrected", "not_true", "wrong_goal"], "review.decision");
+      checkReviewWords(decision, r.corrected_value ?? null);
       reviews.push({
         seq: r.seq, id: need(r.id, "review.id"), claim: r.claim, who: need(r.who, "review.who"), role: need(r.role, "review.role"), decision,
         corrected_value: r.corrected_value ?? null, when: need(r.when, "review.when"), device: r.device ?? "",
@@ -1070,6 +1097,10 @@ class SourcedRecord {
     const uses        = [];
     for (const u of list("uses")) {
       if (!claims.has(u.claim)) throw new SourcedError(`Use "${u.id}" names unknown claim "${u.claim}".`);
+      const target = claims.get(u.claim) ;
+      if (u.scope !== "private" && !target.quotes.length && !target.cites.length) {
+        throw new SourcedError(`Use "${u.id}" would share a claim without a quote or citation.`);
+      }
       uses.push({
         seq: uses.length + 1, id: need(u.id, "use.id"), claim: u.claim, scope: oneOf          (u.scope, USE_SCOPES, "use.scope"), who: need(u.who, "use.who"),
         when: need(u.when, "use.when"), withdrawn_when: u.withdrawn_when ?? null, after_review_seq: Number.isInteger(u.after_review_seq) ? u.after_review_seq : null,
@@ -1102,7 +1133,7 @@ class SourcedRecord {
  *   3. Release. A answers the ask. That is A's yes. Only now do the wording and the exact quote travel.
  *               A claim that was withdrawn, rejected, gone stale, or changed since the offer is not released.
  *   4. Receive. B checks the release against the fingerprint from step 1, and B's record notes an encounter:
- *               B has met A's claim. It does not become something B's record says B knows.
+ *               the app opened a representation. No inference about reading, agreement or learning follows.
  *
  * Each message is plain data and can be carried as a short code (copy, paste) with no server in between.
  * The codes are not encrypted and not signed: whoever holds a release code can read it, and a name is
@@ -1156,6 +1187,9 @@ function shareableCard(record               , claimId        , from        )    
   if (sc.state !== "confirmed" && sc.state !== "corrected") throw new SourcedError("Only a claim you have said yes to can be shared.");
   if (sc.stale) throw new SourcedError("What this claim rests on has changed. Review it again before sharing it.");
   if (sc.use_scope === "private") throw new SourcedError("This claim is private. Say it may be shared first.");
+  // Corrections to label-only claims replace the label itself. An offer would disclose the correction.
+  if (!sc.claim.wording.trim()) throw new SourcedError("Give the claim separate wording and a public topic before offering it.");
+  checkedText(sc.standing_label, "The public topic", QUESTION_MAX);
   return {
     label: sc.standing_label,
     polarity: sc.claim.polarity,
@@ -1176,7 +1210,7 @@ function makeOffer(record               , claimId        , from        , questio
   const id = "o_" + randomHex(12);
   const offer        = { kind: "sourced-offer", v: 1, id, from, label: card.label, fingerprint: cardFingerprint(salt, card), made_at: exchangeStamp() };
   if (question) offer.question = question.id;
-  return { offer, keep: { offer_id: id, claim_id: claimId, salt } };
+  return { offer, keep: { offer_id: id, claim_id: claimId, salt, revision: record.claimRevision(claimId) } };
 }
 
 /** The longest question, in characters. A question is also the label of every answer to it. */
@@ -1219,6 +1253,9 @@ function makeAsk(offer       , from        )      {
 function previewOffer(record               , offer       , keep           )             {
   if (keep.offer_id !== offer.id) throw new SourcedError("This is a different offer.");
   const card = shareableCard(record, keep.claim_id, offer.from);
+  if (keep.revision !== record.claimRevision(keep.claim_id)) {
+    throw new SourcedError("The source, review or sharing permission may have changed. Check the context and make a new offer.");
+  }
   if (card.label !== offer.label || cardFingerprint(keep.salt, card) !== offer.fingerprint) {
     throw new SourcedError("The content to share has changed. Offer it again.");
   }
@@ -1240,14 +1277,14 @@ function releaseMatchesOffer(offer       , release         )          {
     release.card.label === offer.label && cardFingerprint(release.salt, release.card) === offer.fingerprint;
 }
 
-/** Step 4. B notes in B's own record that B met A's claim. Refused if the release is not what was offered. */
+/** Step 4. The app can open a release in the background. Only record what it observed. */
 function receiveRelease(record               , offer       , release         , me        )                    {
   if (release.to !== me) throw new SourcedError("This was shared with someone else.");
   if (!releaseMatchesOffer(offer, release)) throw new SourcedError("This is not what was offered, so it was not taken in.");
   const thing = "claim:" + offer.id;
   const seen = record.listEncounters({ who: me, thing, thingIs: "representation", includeFaded: true });
   if (seen.length) return seen[0];
-  return record.addEncounter({ who: me, app: "exchange", thing, thing_is: "representation", maker: offer.from, axis: offer.label, act: "read" });
+  return record.addEncounter({ who: me, app: "exchange", thing, thing_is: "representation", maker: offer.from, axis: offer.label, act: "opened" });
 }
 
 function toBase64Url(textIn        )         {

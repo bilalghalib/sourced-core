@@ -7,7 +7,7 @@
  *   3. Release. A answers the ask. That is A's yes. Only now do the wording and the exact quote travel.
  *               A claim that was withdrawn, rejected, gone stale, or changed since the offer is not released.
  *   4. Receive. B checks the release against the fingerprint from step 1, and B's record notes an encounter:
- *               B has met A's claim. It does not become something B's record says B knows.
+ *               the app opened a representation. No inference about reading, agreement or learning follows.
  *
  * Each message is plain data and can be carried as a short code (copy, paste) with no server in between.
  * The codes are not encrypted and not signed: whoever holds a release code can read it, and a name is
@@ -57,6 +57,7 @@ export interface OfferKeep {
   offer_id: string;
   claim_id: string;
   salt: string;
+  revision: string;
 }
 
 export interface Ask {
@@ -127,6 +128,9 @@ function shareableCard(record: SourcedRecord, claimId: string, from: string): Sh
   if (sc.state !== "confirmed" && sc.state !== "corrected") throw new SourcedError("Only a claim you have said yes to can be shared.");
   if (sc.stale) throw new SourcedError("What this claim rests on has changed. Review it again before sharing it.");
   if (sc.use_scope === "private") throw new SourcedError("This claim is private. Say it may be shared first.");
+  // Corrections to label-only claims replace the label itself. An offer would disclose the correction.
+  if (!sc.claim.wording.trim()) throw new SourcedError("Give the claim separate wording and a public topic before offering it.");
+  checkedText(sc.standing_label, "The public topic", QUESTION_MAX);
   return {
     label: sc.standing_label,
     polarity: sc.claim.polarity,
@@ -147,7 +151,7 @@ export function makeOffer(record: SourcedRecord, claimId: string, from: string, 
   const id = "o_" + randomHex(12);
   const offer: Offer = { kind: "sourced-offer", v: 1, id, from, label: card.label, fingerprint: cardFingerprint(salt, card), made_at: exchangeStamp() };
   if (question) offer.question = question.id;
-  return { offer, keep: { offer_id: id, claim_id: claimId, salt } };
+  return { offer, keep: { offer_id: id, claim_id: claimId, salt, revision: record.claimRevision(claimId) } };
 }
 
 /** The longest question, in characters. A question is also the label of every answer to it. */
@@ -190,6 +194,9 @@ export function makeAsk(offer: Offer, from: string): Ask {
 export function previewOffer(record: SourcedRecord, offer: Offer, keep: OfferKeep): SharedCard {
   if (keep.offer_id !== offer.id) throw new SourcedError("This is a different offer.");
   const card = shareableCard(record, keep.claim_id, offer.from);
+  if (keep.revision !== record.claimRevision(keep.claim_id)) {
+    throw new SourcedError("The source, review or sharing permission may have changed. Check the context and make a new offer.");
+  }
   if (card.label !== offer.label || cardFingerprint(keep.salt, card) !== offer.fingerprint) {
     throw new SourcedError("The content to share has changed. Offer it again.");
   }
@@ -211,14 +218,14 @@ export function releaseMatchesOffer(offer: Offer, release: Release): boolean {
     release.card.label === offer.label && cardFingerprint(release.salt, release.card) === offer.fingerprint;
 }
 
-/** Step 4. B notes in B's own record that B met A's claim. Refused if the release is not what was offered. */
+/** Step 4. The app can open a release in the background. Only record what it observed. */
 export function receiveRelease(record: SourcedRecord, offer: Offer, release: Release, me: string): StandingEncounter {
   if (release.to !== me) throw new SourcedError("This was shared with someone else.");
   if (!releaseMatchesOffer(offer, release)) throw new SourcedError("This is not what was offered, so it was not taken in.");
   const thing = "claim:" + offer.id;
   const seen = record.listEncounters({ who: me, thing, thingIs: "representation", includeFaded: true });
   if (seen.length) return seen[0];
-  return record.addEncounter({ who: me, app: "exchange", thing, thing_is: "representation", maker: offer.from, axis: offer.label, act: "read" });
+  return record.addEncounter({ who: me, app: "exchange", thing, thing_is: "representation", maker: offer.from, axis: offer.label, act: "opened" });
 }
 
 function toBase64Url(textIn: string): string {
