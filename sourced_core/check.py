@@ -294,15 +294,19 @@ def _check_single_span(
             continue
         s_idx, e_idx = start_i + blocks[0].b, start_i + blocks[-1].b + blocks[-1].size - 1
         score = span_score(s_idx, e_idx)
-        for step_l in range(1, min(blocks[0].a, s_idx) + 1):
-            sc_l = span_score(s_idx - step_l, e_idx)
+        # Each step counts from the span the matching blocks gave, not from the span
+        # chosen so far: adding a step to an already-widened edge ran past the source.
+        base_s = s_idx
+        for step_l in range(1, min(blocks[0].a, base_s) + 1):
+            sc_l = span_score(base_s - step_l, e_idx)
             if sc_l > score:
-                s_idx, score = s_idx - step_l, sc_l
+                s_idx, score = base_s - step_l, sc_l
+        base_e = e_idx
         rem_r = plen - (blocks[-1].a + blocks[-1].size)
-        for step_r in range(1, min(max(0, rem_r), len(s_words) - 1 - e_idx) + 1):
-            sc_r = span_score(s_idx, e_idx + step_r)
+        for step_r in range(1, min(max(0, rem_r), len(s_words) - 1 - base_e) + 1):
+            sc_r = span_score(s_idx, base_e + step_r)
             if sc_r > score:
-                e_idx, score = e_idx + step_r, sc_r
+                e_idx, score = base_e + step_r, sc_r
         if score > best_score:
             c_start, c_end = src_tokens[s_idx][1], src_tokens[e_idx][2]
             if c_end < len(source.text) and source.text[c_end] in ".?!":

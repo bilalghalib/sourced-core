@@ -4,6 +4,12 @@ Versions follow `0.MINOR.PATCH`. A new MINOR can change behaviour, and this file
 only fixes. Apps pin an exact tag, for example
 `sourced-core @ git+https://github.com/bilalghalib/sourced-core.git@v0.4.0`, and move up on purpose.
 
+## Unreleased
+
+### Fixed
+
+- The near-match search could widen a span past the last word of a short source when the proposed quote was long and scrambled, and raise `IndexError` (or, at the start of the source, cut from the wrong place). Each widening step now counts from the matched span. Found when a Parliaments room stopped mid-round.
+
 ## 0.5.0 (18 Dec 2026)
 
 Nothing an app pinned to 0.4.0 has to change.

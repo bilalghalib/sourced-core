@@ -500,3 +500,27 @@ def test_a_review_sheet_opens_safely_in_excel_and_comes_back(tmp_path):
     write_sheet(tmp_path / "back.csv", rows, encoding="utf-8-sig", delimiter=";")
     assert store.import_review_sheet(tmp_path / "back.csv", who="noor", role="researcher") == 1
     assert store.resolve_claim(formula.id).state == "confirmed"
+
+
+def test_near_search_never_runs_past_the_source():
+    """A long, scrambled quote against a short source once widened the span past the last word."""
+    import random
+    from sourced_core import Source
+    from sourced_core.check import check_quote
+
+    src = Source(id="s", kind="chat", text="What would I regret more in ten years?")
+    res = check_quote(src, "Here Here more own My have I the own more more")
+    assert res.outcome in ("near", "not_found")
+    for q in res.quotes:
+        assert src.text[q.start_char:q.end_char] == q.text
+
+    texts = ["What would I regret more in ten years?",
+             "My mother is in Cairo and the job is steady. Here I have my own thing, but it doesn't pay yet."]
+    words = " ".join(texts).replace("?", "").replace(".", "").replace(",", "").split() + ["regret", "more", "x"]
+    rng = random.Random(7)
+    for _ in range(20000):
+        src = Source(id="s", kind="chat", text=rng.choice(texts))
+        res = check_quote(src, " ".join(rng.choice(words) for _ in range(rng.randint(1, 14))))
+        for q in res.quotes:
+            assert 0 <= q.start_char < q.end_char <= len(src.text)
+            assert src.text[q.start_char:q.end_char] == q.text
